@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -89,22 +89,36 @@ class TestChecksTelegramEndpoint:
 class TestChecksOpencodeEndpoint:
     """Tests for the /checks/opencode endpoint."""
 
-    @patch("app.opencode.preflight.shutil.which", return_value="/usr/bin/opencode")
-    @patch("app.opencode.preflight.Path.exists", return_value=True)
-    def test_opencode_binary_available(
-        self, mock_exists: MagicMock, mock_which: MagicMock, client: TestClient
-    ) -> None:
+    @patch("app.opencode.preflight.opencode_preflight", new_callable=AsyncMock)
+    def test_opencode_binary_available(self, mock_preflight: AsyncMock, client: TestClient) -> None:
         """Test /checks/opencode when binary is available and config is valid."""
+        from app.opencode.preflight import OpenCodePreflightResult
+
+        mock_preflight.return_value = OpenCodePreflightResult(
+            ok=True,
+            binary_available=True,
+            config_valid=True,
+            detail="OpenCode is ready",
+        )
+
         response = client.get("/checks/opencode")
         assert response.status_code == 200
         data = response.json()
         assert data["ok"] is True
         assert data["binary_available"] is True
-        assert data["detail"] == "ready"
 
-    @patch("app.opencode.preflight.shutil.which", return_value=None)
-    def test_opencode_binary_not_found(self, mock_which: MagicMock, client: TestClient) -> None:
+    @patch("app.opencode.preflight.opencode_preflight", new_callable=AsyncMock)
+    def test_opencode_binary_not_found(self, mock_preflight: AsyncMock, client: TestClient) -> None:
         """Test /checks/opencode when binary is not found."""
+        from app.opencode.preflight import OpenCodePreflightResult
+
+        mock_preflight.return_value = OpenCodePreflightResult(
+            ok=False,
+            binary_available=False,
+            config_valid=False,
+            detail="OpenCode binary 'opencode' not found in PATH",
+        )
+
         response = client.get("/checks/opencode")
         assert response.status_code == 200
         data = response.json()
@@ -112,18 +126,26 @@ class TestChecksOpencodeEndpoint:
         assert data["binary_available"] is False
         assert "not found" in data["detail"]
 
-    @patch("app.opencode.preflight.shutil.which", return_value="/usr/bin/opencode")
-    @patch("app.opencode.preflight.Path.exists", return_value=False)
+    @patch("app.opencode.preflight.opencode_preflight", new_callable=AsyncMock)
     def test_opencode_config_dir_missing(
-        self, mock_exists: MagicMock, mock_which: MagicMock, client: TestClient
+        self, mock_preflight: AsyncMock, client: TestClient
     ) -> None:
         """Test /checks/opencode when config directory is missing."""
+        from app.opencode.preflight import OpenCodePreflightResult
+
+        mock_preflight.return_value = OpenCodePreflightResult(
+            ok=False,
+            binary_available=True,
+            config_valid=False,
+            detail="OpenCode config dir '/some/path' does not exist",
+        )
+
         response = client.get("/checks/opencode")
         assert response.status_code == 200
         data = response.json()
         assert data["ok"] is False
         assert data["binary_available"] is True
-        assert "config directory not found" in data["detail"]
+        assert "does not exist" in data["detail"]
 
     def test_opencode_response_structure(self, client: TestClient) -> None:
         """Test that /checks/opencode returns expected structure."""

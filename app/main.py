@@ -48,6 +48,7 @@ def print_startup_banner() -> None:
 ║  Log Level:    {settings.log_level:<46s}  ║
 ║  Database:     {db_display:<46s}  ║
 ║  Artifacts:    {settings.artifacts_dir:<46s}  ║
+║  OpenCode:     {settings.opencode_bin:<46s}  ║
 ╚══════════════════════════════════════════════════════════════╝
 """
     print(banner, file=sys.stderr)
@@ -65,8 +66,15 @@ async def lifespan(_: FastAPI):
     from app.db.repository import MessageRepository
     from app.db.session import async_session_factory
     from app.export.export_service import ExportService
+    from app.export.transcript_renderer import TranscriptRenderer
     from app.ingestion.edit_archive_service import EditArchiveService
     from app.ingestion.ingest_service import IngestService
+    from app.opencode.prompt_builder import PromptBuilder
+    from app.opencode.result_parser import OpenCodeResultParser
+    from app.opencode.runner import OpenCodeRunner
+    from app.summary.artifact_writer import ArtifactWriter
+    from app.summary.chunk_planner import ChunkPlanner
+    from app.summary.orchestration import SummaryOrchestrator
     from app.telegram.bot_runner import BotRunner
     from app.telegram.update_router import UpdateRouter
 
@@ -83,11 +91,39 @@ async def lifespan(_: FastAPI):
         artifacts_dir=settings.artifacts_dir,
         repository=repository,
     )
+
+    # OpenCode integration: validate at startup (warn but don't fail)
+    opencode_runner = OpenCodeRunner(settings)
+    opencode_result_parser = OpenCodeResultParser()
+    opencode_prompt_builder = PromptBuilder()
+    chunk_planner = ChunkPlanner()
+    transcript_renderer = TranscriptRenderer()
+    artifact_writer = ArtifactWriter(settings.artifacts_dir)
+
+    try:
+        await opencode_runner.validate()
+        logger.info("OpenCode preflight passed: binary and config validated")
+    except Exception as e:
+        logger.warning("OpenCode preflight failed: %s (summarize will not be available)", e)
+
+    summary_orchestrator = SummaryOrchestrator(
+        db_session_factory=async_session_factory,
+        repository=repository,
+        opencode_runner=opencode_runner,
+        result_parser=opencode_result_parser,
+        prompt_builder=opencode_prompt_builder,
+        chunk_planner=chunk_planner,
+        transcript_renderer=transcript_renderer,
+        artifact_writer=artifact_writer,
+        runtime_state=runtime_state,
+    )
+
     run_lock = RunLock()
     update_router = UpdateRouter(
         ingest_service,
         runtime_state,
         export_service=export_service,
+        summary_orchestrator=summary_orchestrator,
         run_lock=run_lock,
         timezone_name=settings.tz,
     )

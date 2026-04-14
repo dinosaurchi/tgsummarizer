@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
     from app.export.export_service import ExportService
     from app.runtime_state import RunLock
+    from app.summary.orchestration import SummaryOrchestrator
     from app.telegram.reply_sender import ReplySender
 
 logger = logging.getLogger(__name__)
@@ -36,12 +37,14 @@ class UpdateRouter:
         ingest_service: IngestService,
         runtime_state: RuntimeState,
         export_service: ExportService | None = None,
+        summary_orchestrator: SummaryOrchestrator | None = None,
         run_lock: RunLock | None = None,
         timezone_name: str = "Asia/Ho_Chi_Minh",
     ) -> None:
         self.ingest_service = ingest_service
         self.runtime_state = runtime_state
         self.export_service = export_service
+        self.summary_orchestrator = summary_orchestrator
         self.run_lock = run_lock
         self.timezone_name = timezone_name
         self.bot_username: str | None = None
@@ -132,7 +135,7 @@ class UpdateRouter:
             if parsed.verb == CommandVerb.EXPORT:
                 await self._handle_export(message, scope, resolved_range)
             elif parsed.verb == CommandVerb.SUMMARIZE:
-                await self._handle_summarize(message, scope)
+                await self._handle_summarize(message, scope, resolved_range)
         finally:
             if self.run_lock is not None:
                 self.run_lock.release(scope.chat_id, scope.thread_id)
@@ -174,23 +177,59 @@ class UpdateRouter:
         except Exception as e:
             logger.exception("Export failed for chat_id=%s", scope.chat_id)
             try:
-                await self.reply_sender.send_text_reply(
+                await self.reply_sender.send_error_reply(
                     chat_id=scope.chat_id,
                     reply_to_message_id=message["message_id"],
-                    text=f"Export failed: {e}",
+                    error_message=f"Export failed: {e}",
                 )
             except Exception:
                 logger.exception("Error sending export failure reply")
 
-    async def _handle_summarize(self, message: dict, scope) -> None:
-        """Handle a summarize command (placeholder)."""
+    async def _handle_summarize(self, message: dict, scope, resolved_range) -> None:
+        """Handle a summarize command using the SummaryOrchestrator."""
         assert self.reply_sender is not None
 
         self.runtime_state.mark_summary_requested()
-        try:
-            await self.reply_sender.send_summarize_placeholder(
+
+        if self.summary_orchestrator is None:
+            await self.reply_sender.send_error_reply(
                 chat_id=scope.chat_id,
                 reply_to_message_id=message["message_id"],
+                error_message="Summarization is not available (OpenCode not configured).",
             )
-        except Exception:
-            logger.exception("Error sending summarize placeholder")
+            return
+
+        from_user = message.get("from")
+        user_id = from_user.get("id") if from_user else None
+
+        try:
+            result = await self.summary_orchestrator.run_summary(
+                chat_id=scope.chat_id,
+                thread_id=scope.thread_id,
+                range_start=resolved_range.range_start,
+                range_end=resolved_range.range_end,
+                timezone_name=resolved_range.timezone_name,
+                topic_slug=scope.topic_slug,
+                requested_by_user_id=user_id,
+                trigger_message_id=message["message_id"],
+            )
+            await self.reply_sender.send_summary_reply(
+                chat_id=scope.chat_id,
+                reply_to_message_id=message["message_id"],
+                artifact_path=result["artifact_path"],
+                topic_slug=scope.topic_slug,
+                message_count=result["message_count"],
+                range_start=resolved_range.range_start,
+                range_end=resolved_range.range_end,
+                chunk_count=result["chunk_count"],
+            )
+        except Exception as e:
+            logger.exception("Summary failed for chat_id=%s", scope.chat_id)
+            try:
+                await self.reply_sender.send_error_reply(
+                    chat_id=scope.chat_id,
+                    reply_to_message_id=message["message_id"],
+                    error_message=str(e),
+                )
+            except Exception:
+                logger.exception("Error sending summary failure reply")

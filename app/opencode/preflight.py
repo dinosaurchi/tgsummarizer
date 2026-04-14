@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import shutil
 from dataclasses import dataclass
-from pathlib import Path
 
 from app.config import Settings
+from app.opencode.errors import OpenCodeBinaryNotFoundError, OpenCodeConfigError
+from app.opencode.runner import OpenCodeRunner
 
 
 @dataclass
@@ -20,7 +20,9 @@ class OpenCodePreflightResult:
 
 
 async def opencode_preflight(settings: Settings) -> OpenCodePreflightResult:
-    """Check if OpenCode binary is available and config is valid.
+    """Check if OpenCode is available and configured.
+
+    Uses OpenCodeRunner.validate() for the actual checks.
 
     Args:
         settings: Application settings with OpenCode configuration.
@@ -28,31 +30,26 @@ async def opencode_preflight(settings: Settings) -> OpenCodePreflightResult:
     Returns:
         OpenCodePreflightResult with availability and validity information.
     """
-    binary = settings.opencode_bin
-    binary_available = shutil.which(binary) is not None
-
-    if not binary_available:
+    runner = OpenCodeRunner(settings)
+    try:
+        await runner.validate()
+        return OpenCodePreflightResult(
+            ok=True,
+            binary_available=True,
+            config_valid=True,
+            detail="OpenCode is ready",
+        )
+    except OpenCodeBinaryNotFoundError as e:
         return OpenCodePreflightResult(
             ok=False,
             binary_available=False,
             config_valid=False,
-            detail=f"{binary} binary not found in PATH",
+            detail=str(e),
         )
-
-    config_dir = Path(settings.opencode_config_dir)
-    config_valid = config_dir.exists()
-
-    if not config_valid:
+    except OpenCodeConfigError as e:
         return OpenCodePreflightResult(
             ok=False,
             binary_available=True,
             config_valid=False,
-            detail=f"config directory not found: {config_dir}",
+            detail=str(e),
         )
-
-    return OpenCodePreflightResult(
-        ok=True,
-        binary_available=True,
-        config_valid=True,
-        detail="ready",
-    )
