@@ -101,20 +101,31 @@ Provide these before implementation to avoid blocking later passes:
 
 ### OpenCode prerequisites (needed before OpenCode passes, not necessarily before Pass 1)
 
-1. Working OpenCode auth/config available inside the container.
-2. Default model to use for summarization.
+1. Working OpenCode installation available inside the container.
+2. Model to use for summarization — see pinned list below; no provider credentials required.
 3. Default OpenCode agent name.
-4. Provider credentials/config mounted into the bot container in a gitignored path.
+4. No external provider credentials are needed when using the approved model list.
 
 Suggested envs:
 
 - `OPENCODE_BIN=opencode`
 - `OPENCODE_CONFIG_DIR=/app/.opencode`
-- `OPENCODE_DEFAULT_MODEL=<fill me>`
+- `OPENCODE_DEFAULT_MODEL=opencode/big-pickle`
 - `OPENCODE_DEFAULT_AGENT=<fill me>`
 - `OPENCODE_WORKSPACE_DIR=/app/runtime/opencode-workspace`
 
-Do **not** hardcode secrets into the repo.
+**Approved models (no credentials required):**
+
+```
+opencode/big-pickle
+opencode/gpt-5-nano
+opencode/minimax-m2.5-free
+opencode/nemotron-3-super-free
+```
+
+Default to `opencode/big-pickle`. The model is configurable via `OPENCODE_DEFAULT_MODEL` so it can be swapped without a code change.
+
+Do **not** hardcode the model name in source code. Do **not** add provider credential config for these models — they require none.
 
 ---
 
@@ -532,8 +543,10 @@ Mirror the good practices from the reference repo:
 Use local `opencode` execution from the bot container, for example via a wrapper like:
 
 ```text
-opencode run --format json --model <model> --agent <agent> --dir <workspace> <prompt>
+opencode run --format json --model opencode/big-pickle --agent <agent> --dir <workspace> <prompt>
 ```
+
+The model value comes from `OPENCODE_DEFAULT_MODEL`; do not hardcode it. Use one of the approved no-credentials models listed in the prerequisites section.
 
 Do not let arbitrary user text become arbitrary instructions; only the exported transcript content should be passed into the controlled summarization workflow.
 
