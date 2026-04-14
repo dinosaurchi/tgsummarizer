@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+import httpx
+
 if TYPE_CHECKING:
     from telegram import Bot
 
@@ -26,14 +28,18 @@ class TopicTitleResolver:
             return cached
 
         try:
-            result = await bot.do_api_request(
-                "getForumTopicInfo",
-                api_kwargs={"chat_id": chat_id, "message_thread_id": thread_id},
-            )
-            name = result.get("name") if isinstance(result, dict) else getattr(result, "name", None)
-            if name:
-                self._cache[(chat_id, thread_id)] = name
-                return name
+            token = bot.token
+            async with httpx.AsyncClient() as client:
+                resp = await client.post(
+                    f"https://api.telegram.org/bot{token}/getForumTopicInfo",
+                    json={"chat_id": chat_id, "message_thread_id": thread_id},
+                )
+                data = resp.json()
+                if data.get("ok") and isinstance(data.get("result"), dict):
+                    name = data["result"].get("name")
+                    if name:
+                        self._cache[(chat_id, thread_id)] = name
+                        return name
         except Exception:
             logger.debug(
                 "Failed to resolve topic title for chat_id=%s thread_id=%s",

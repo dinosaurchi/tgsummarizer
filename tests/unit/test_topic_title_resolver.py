@@ -1,6 +1,6 @@
 """Tests for the topic title resolver."""
 
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -14,63 +14,113 @@ class TestTopicTitleResolver:
         resolver.put(chat_id=-100, thread_id=42, title="Backend Bugs")
 
         bot = MagicMock()
-        result = await resolver.resolve(bot, -100, 42)
+        with patch("app.telegram.topic_title_resolver.httpx.AsyncClient") as mock_client:
+            result = await resolver.resolve(bot, -100, 42)
         assert result == "Backend Bugs"
-        bot.do_api_request.assert_not_called()
+        mock_client.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_resolve_falls_back_to_api_dict_result(self) -> None:
+    async def test_resolve_falls_back_to_api(self) -> None:
         resolver = TopicTitleResolver()
         bot = MagicMock()
-        bot.do_api_request = AsyncMock(return_value={"name": "General Discussion", "icon_color": 0})
+        bot.token = "test-token"
 
-        result = await resolver.resolve(bot, -100, 7)
+        mock_resp = MagicMock()
+        mock_resp.json.return_value = {"ok": True, "result": {"name": "General Discussion"}}
+
+        mock_client_instance = AsyncMock()
+        mock_client_instance.__aenter__ = AsyncMock(return_value=mock_client_instance)
+        mock_client_instance.__aexit__ = AsyncMock(return_value=False)
+        mock_client_instance.post = AsyncMock(return_value=mock_resp)
+
+        with patch(
+            "app.telegram.topic_title_resolver.httpx.AsyncClient", return_value=mock_client_instance
+        ):
+            result = await resolver.resolve(bot, -100, 7)
+
         assert result == "General Discussion"
-        bot.do_api_request.assert_awaited_once_with(
-            "getForumTopicInfo",
-            api_kwargs={"chat_id": -100, "message_thread_id": 7},
-        )
-
-    @pytest.mark.asyncio
-    async def test_resolve_falls_back_to_api_object_result(self) -> None:
-        resolver = TopicTitleResolver()
-        bot = MagicMock()
-        topic_obj = MagicMock()
-        topic_obj.name = "Topic 1"
-        del topic_obj.get
-        bot.do_api_request = AsyncMock(return_value=topic_obj)
-
-        result = await resolver.resolve(bot, -100, 2)
-        assert result == "Topic 1"
 
     @pytest.mark.asyncio
     async def test_resolve_caches_api_result(self) -> None:
         resolver = TopicTitleResolver()
         bot = MagicMock()
-        bot.do_api_request = AsyncMock(return_value={"name": "Topic 1"})
+        bot.token = "test-token"
 
-        result1 = await resolver.resolve(bot, -100, 2)
-        assert result1 == "Topic 1"
+        mock_resp = MagicMock()
+        mock_resp.json.return_value = {"ok": True, "result": {"name": "Topic 1"}}
 
-        result2 = await resolver.resolve(bot, -100, 2)
-        assert result2 == "Topic 1"
+        mock_client_instance = AsyncMock()
+        mock_client_instance.__aenter__ = AsyncMock(return_value=mock_client_instance)
+        mock_client_instance.__aexit__ = AsyncMock(return_value=False)
+        mock_client_instance.post = AsyncMock(return_value=mock_resp)
 
-        bot.do_api_request.assert_awaited_once()
+        with patch(
+            "app.telegram.topic_title_resolver.httpx.AsyncClient", return_value=mock_client_instance
+        ):
+            result1 = await resolver.resolve(bot, -100, 2)
+            assert result1 == "Topic 1"
+
+            result2 = await resolver.resolve(bot, -100, 2)
+            assert result2 == "Topic 1"
+
+        mock_client_instance.post.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_resolve_returns_none_on_api_error(self) -> None:
         resolver = TopicTitleResolver()
         bot = MagicMock()
-        bot.do_api_request = AsyncMock(side_effect=Exception("API error"))
+        bot.token = "test-token"
 
-        result = await resolver.resolve(bot, -100, 99)
+        mock_client_instance = AsyncMock()
+        mock_client_instance.__aenter__ = AsyncMock(return_value=mock_client_instance)
+        mock_client_instance.__aexit__ = AsyncMock(return_value=False)
+        mock_client_instance.post = AsyncMock(side_effect=Exception("API error"))
+
+        with patch(
+            "app.telegram.topic_title_resolver.httpx.AsyncClient", return_value=mock_client_instance
+        ):
+            result = await resolver.resolve(bot, -100, 99)
+
+        assert result is None
+
+    @pytest.mark.asyncio
+    async def test_resolve_returns_none_when_api_not_ok(self) -> None:
+        resolver = TopicTitleResolver()
+        bot = MagicMock()
+        bot.token = "test-token"
+
+        mock_resp = MagicMock()
+        mock_resp.json.return_value = {"ok": False, "error_code": 404}
+
+        mock_client_instance = AsyncMock()
+        mock_client_instance.__aenter__ = AsyncMock(return_value=mock_client_instance)
+        mock_client_instance.__aexit__ = AsyncMock(return_value=False)
+        mock_client_instance.post = AsyncMock(return_value=mock_resp)
+
+        with patch(
+            "app.telegram.topic_title_resolver.httpx.AsyncClient", return_value=mock_client_instance
+        ):
+            result = await resolver.resolve(bot, -100, 5)
+
         assert result is None
 
     @pytest.mark.asyncio
     async def test_resolve_returns_none_when_no_name(self) -> None:
         resolver = TopicTitleResolver()
         bot = MagicMock()
-        bot.do_api_request = AsyncMock(return_value={"name": None})
+        bot.token = "test-token"
 
-        result = await resolver.resolve(bot, -100, 5)
+        mock_resp = MagicMock()
+        mock_resp.json.return_value = {"ok": True, "result": {"name": None}}
+
+        mock_client_instance = AsyncMock()
+        mock_client_instance.__aenter__ = AsyncMock(return_value=mock_client_instance)
+        mock_client_instance.__aexit__ = AsyncMock(return_value=False)
+        mock_client_instance.post = AsyncMock(return_value=mock_resp)
+
+        with patch(
+            "app.telegram.topic_title_resolver.httpx.AsyncClient", return_value=mock_client_instance
+        ):
+            result = await resolver.resolve(bot, -100, 5)
+
         assert result is None

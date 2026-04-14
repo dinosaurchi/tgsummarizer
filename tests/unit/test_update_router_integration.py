@@ -407,14 +407,9 @@ class TestTopicTitleEnrichment:
         """Test that a thread-N slug gets replaced with the real topic name."""
         mock_orch = _make_mock_summary_orchestrator(tmp_path)
         resolver = TopicTitleResolver()
-
-        reply_sender = _make_mock_reply_sender()
-        reply_sender.bot.do_api_request = AsyncMock(
-            return_value={"name": "Backend Bugs", "icon_color": 0}
-        )
+        resolver.put(chat_id=-1001, thread_id=7, title="Backend Bugs")
 
         router = _make_router(summary_orchestrator=mock_orch)
-        router.reply_sender = reply_sender
         router.topic_title_resolver = resolver
 
         update = MagicMock()
@@ -444,11 +439,7 @@ class TestTopicTitleEnrichment:
         resolver = TopicTitleResolver()
         resolver.put(chat_id=-1001, thread_id=7, title="General Discussion")
 
-        reply_sender = _make_mock_reply_sender()
-        reply_sender.bot.do_api_request = AsyncMock()
-
         router = _make_router(summary_orchestrator=mock_orch)
-        router.reply_sender = reply_sender
         router.topic_title_resolver = resolver
 
         update = MagicMock()
@@ -470,7 +461,6 @@ class TestTopicTitleEnrichment:
         mock_orch.run_summary.assert_awaited_once()
         call_kwargs = mock_orch.run_summary.call_args[1]
         assert call_kwargs["topic_slug"] == "general-discussion"
-        reply_sender.bot.do_api_request.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_no_enrichment_when_already_has_title(self, tmp_path) -> None:
@@ -478,11 +468,7 @@ class TestTopicTitleEnrichment:
         mock_orch = _make_mock_summary_orchestrator(tmp_path)
         resolver = TopicTitleResolver()
 
-        reply_sender = _make_mock_reply_sender()
-        reply_sender.bot.do_api_request = AsyncMock()
-
         router = _make_router(summary_orchestrator=mock_orch)
-        router.reply_sender = reply_sender
         router.topic_title_resolver = resolver
 
         update = MagicMock()
@@ -505,4 +491,3 @@ class TestTopicTitleEnrichment:
         mock_orch.run_summary.assert_awaited_once()
         call_kwargs = mock_orch.run_summary.call_args[1]
         assert call_kwargs["topic_slug"] == "existing-topic"
-        reply_sender.bot.do_api_request.assert_not_awaited()
