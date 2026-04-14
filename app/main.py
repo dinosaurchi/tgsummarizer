@@ -16,7 +16,7 @@ from app.api.routes_health import router as health_router
 from app.api.routes_state import router as state_router
 from app.config import get_settings
 from app.logging import configure_logging
-from app.runtime_state import RuntimeState
+from app.runtime_state import RunLock, RuntimeState
 
 if TYPE_CHECKING:
     from app.telegram.bot_runner import BotRunner
@@ -63,6 +63,7 @@ async def lifespan(_: FastAPI):
     # Wire up services and start the Telegram bot
     from app.db.repository import MessageRepository
     from app.db.session import async_session_factory
+    from app.export.export_service import ExportService
     from app.ingestion.edit_archive_service import EditArchiveService
     from app.ingestion.ingest_service import IngestService
     from app.telegram.bot_runner import BotRunner
@@ -76,7 +77,19 @@ async def lifespan(_: FastAPI):
         edit_archive_service=edit_archive_service,
         repository=repository,
     )
-    update_router = UpdateRouter(ingest_service, runtime_state)
+    export_service = ExportService(
+        db_session_factory=async_session_factory,
+        artifacts_dir=settings.artifacts_dir,
+        repository=repository,
+    )
+    run_lock = RunLock()
+    update_router = UpdateRouter(
+        ingest_service,
+        runtime_state,
+        export_service=export_service,
+        run_lock=run_lock,
+        timezone_name=settings.tz,
+    )
     _bot_runner = BotRunner(settings, update_router)
 
     try:

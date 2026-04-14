@@ -7,6 +7,7 @@ import logging
 from telegram.ext import Application, ApplicationBuilder
 
 from app.config import Settings
+from app.telegram.reply_sender import ReplySender
 from app.telegram.update_router import UpdateRouter
 
 logger = logging.getLogger(__name__)
@@ -23,6 +24,7 @@ class BotRunner:
         self.settings = settings
         self.update_router = update_router
         self.application: Application | None = None
+        self.bot_username: str | None = None
 
     def _build_application(self) -> Application:
         """Build and configure the Telegram Application."""
@@ -31,7 +33,8 @@ class BotRunner:
     async def start(self) -> None:
         """Start the Telegram bot with long polling.
 
-        Initializes the application, registers handlers, and begins polling.
+        Initializes the application, registers handlers, resolves bot username,
+        and begins polling.
         """
         self.application = self._build_application()
 
@@ -42,6 +45,18 @@ class BotRunner:
         self.application.add_handler(TypeHandler(Update, self.update_router.handle_update))
 
         await self.application.initialize()
+
+        # Resolve bot username via getMe and configure the update router
+        try:
+            me = await self.application.bot.get_me()
+            if me.username:
+                self.bot_username = me.username
+                reply_sender = ReplySender(self.application.bot)
+                self.update_router.set_bot_username(self.bot_username, reply_sender)
+                logger.info("Resolved bot username: @%s", self.bot_username)
+        except Exception:
+            logger.warning("Failed to resolve bot username via getMe", exc_info=True)
+
         await self.application.start()
         await self.application.updater.start_polling(drop_pending_updates=True)
 

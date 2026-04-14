@@ -90,3 +90,23 @@ class RuntimeState:
             if isinstance(value, datetime):
                 result[key] = value.isoformat()
         return result
+
+
+class RunLock:
+    """Simple in-memory per-(chat_id, thread_id) concurrency guard."""
+
+    def __init__(self) -> None:
+        self._active: set[tuple[int, int | None]] = set()
+
+    def acquire(self, chat_id: int, thread_id: int | None) -> bool:
+        """Try to acquire a lock. Returns True if acquired, False if already held."""
+        key = (chat_id, thread_id)
+        if key in self._active:
+            return False
+        self._active.add(key)
+        return True
+
+    def release(self, chat_id: int, thread_id: int | None) -> None:
+        """Release a previously acquired lock."""
+        key = (chat_id, thread_id)
+        self._active.discard(key)

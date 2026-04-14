@@ -8,10 +8,17 @@ from typing import TYPE_CHECKING
 from app.ingestion.ingest_service import IngestService
 from app.ingestion.normalizer import normalize_update_type
 from app.runtime_state import RuntimeState
+from app.telegram.command_parser import CommandVerb, ParseError, parse_command
+from app.telegram.range_resolver import resolve_time_range
+from app.telegram.scope_resolver import resolve_scope
 
 if TYPE_CHECKING:
     from telegram import Update
     from telegram.ext import ContextTypes
+
+    from app.export.export_service import ExportService
+    from app.runtime_state import RunLock
+    from app.telegram.reply_sender import ReplySender
 
 logger = logging.getLogger(__name__)
 
@@ -19,19 +26,37 @@ logger = logging.getLogger(__name__)
 class UpdateRouter:
     """Routes incoming Telegram updates to the appropriate service.
 
-    Currently dispatches to IngestService for message/edited_message ingestion.
-    Commands are NOT handled here (that's Pass 3).
+    Dispatches to IngestService for message/edited_message ingestion.
+    After ingestion, checks if the message is a bot command and handles it.
     Unsupported update types are ignored safely.
     """
 
-    def __init__(self, ingest_service: IngestService, runtime_state: RuntimeState) -> None:
+    def __init__(
+        self,
+        ingest_service: IngestService,
+        runtime_state: RuntimeState,
+        export_service: ExportService | None = None,
+        run_lock: RunLock | None = None,
+        timezone_name: str = "Asia/Ho_Chi_Minh",
+    ) -> None:
         self.ingest_service = ingest_service
         self.runtime_state = runtime_state
+        self.export_service = export_service
+        self.run_lock = run_lock
+        self.timezone_name = timezone_name
+        self.bot_username: str | None = None
+        self.reply_sender: ReplySender | None = None
+
+    def set_bot_username(self, bot_username: str, reply_sender: ReplySender) -> None:
+        """Configure bot username and reply sender after bot initialization."""
+        self.bot_username = bot_username
+        self.reply_sender = reply_sender
 
     async def handle_update(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle a single incoming Telegram Update.
 
         Updates runtime_state and dispatches to the ingest service.
+        Then checks if the message is a bot command.
         """
         update_id = update.update_id
         self.runtime_state.mark_poll(update_id=update_id)
@@ -47,6 +72,7 @@ class UpdateRouter:
             )
             return
 
+        # Step 1: Ingest the message
         try:
             await self.ingest_service.ingest_update(update_dict)
         except Exception:
@@ -55,3 +81,116 @@ class UpdateRouter:
                 update_id,
                 update_type,
             )
+
+        # Step 2: Check for bot commands (only on new messages)
+        if self.bot_username is None or self.reply_sender is None:
+            return
+
+        message = update_dict.get("message")
+        if message is None:
+            return  # edited messages don't trigger commands
+
+        text = message.get("text")
+        if not text:
+            return
+
+        # Step 3: Try to parse as command
+        try:
+            parsed = parse_command(text, self.bot_username)
+        except ParseError as e:
+            try:
+                await self.reply_sender.send_text_reply(
+                    chat_id=message["chat"]["id"],
+                    reply_to_message_id=message["message_id"],
+                    text=e.message,
+                )
+            except Exception:
+                logger.exception("Error sending parse error reply")
+            return
+
+        if parsed is None:
+            return  # not a command for this bot
+
+        # Step 4: Resolve scope and time range
+        scope = resolve_scope(update_dict)
+        resolved_range = resolve_time_range(parsed.time_range, self.timezone_name)
+
+        # Step 5: Check concurrency lock
+        if self.run_lock is not None and not self.run_lock.acquire(scope.chat_id, scope.thread_id):
+            try:
+                await self.reply_sender.send_text_reply(
+                    chat_id=scope.chat_id,
+                    reply_to_message_id=message["message_id"],
+                    text="A request is already being processed for this topic. Please wait.",
+                )
+            except Exception:
+                logger.exception("Error sending lock busy reply")
+            return
+
+        try:
+            # Step 6: Execute the command
+            if parsed.verb == CommandVerb.EXPORT:
+                await self._handle_export(message, scope, resolved_range)
+            elif parsed.verb == CommandVerb.SUMMARIZE:
+                await self._handle_summarize(message, scope)
+        finally:
+            if self.run_lock is not None:
+                self.run_lock.release(scope.chat_id, scope.thread_id)
+
+    async def _handle_export(
+        self,
+        message: dict,
+        scope,
+        resolved_range,
+    ) -> None:
+        """Handle an export command."""
+        assert self.export_service is not None
+        assert self.reply_sender is not None
+
+        from_user = message.get("from")
+        user_id = from_user.get("id") if from_user else None
+
+        try:
+            artifact_path, message_count = await self.export_service.run_export(
+                chat_id=scope.chat_id,
+                thread_id=scope.thread_id,
+                range_start=resolved_range.range_start,
+                range_end=resolved_range.range_end,
+                timezone_name=resolved_range.timezone_name,
+                topic_slug=scope.topic_slug,
+                requested_by_user_id=user_id,
+                trigger_message_id=message["message_id"],
+            )
+            await self.reply_sender.send_export_reply(
+                chat_id=scope.chat_id,
+                reply_to_message_id=message["message_id"],
+                artifact_path=artifact_path,
+                topic_slug=scope.topic_slug,
+                message_count=message_count,
+                range_start=resolved_range.range_start,
+                range_end=resolved_range.range_end,
+            )
+            self.runtime_state.mark_export_success()
+        except Exception as e:
+            logger.exception("Export failed for chat_id=%s", scope.chat_id)
+            try:
+                await self.reply_sender.send_text_reply(
+                    chat_id=scope.chat_id,
+                    reply_to_message_id=message["message_id"],
+                    text=f"Export failed: {e}",
+                )
+            except Exception:
+                logger.exception("Error sending export failure reply")
+
+    async def _handle_summarize(self, message: dict, scope) -> None:
+        """Handle a summarize command (placeholder)."""
+        assert self.reply_sender is not None
+
+        self.runtime_state.mark_summary_requested()
+        try:
+            await self.reply_sender.send_summarize_placeholder(
+                chat_id=scope.chat_id,
+                reply_to_message_id=message["message_id"],
+            )
+        except Exception:
+            logger.exception("Error sending summarize placeholder")

@@ -1,31 +1,147 @@
+"""Deterministic command parser for Telegram bot commands."""
+
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from enum import Enum
 
-from app.time_window import TimeWindowSpec, parse_time_window
+from app.time_window import TimeWindowSpec
 
-_COMMAND_RE = re.compile(
-    r"^\s*@(?P<mention>[A-Za-z0-9_]+)\s+(?P<action>summarize|export)\s+(?P<window>.+?)\s*$",
+
+class CommandVerb(str, Enum):  # noqa: UP042
+    SUMMARIZE = "summarize"
+    EXPORT = "export"
+
+
+@dataclass
+class TimeRange:
+    range_type: str  # "today", "hours", "days", "minutes"
+    value: int  # 0 for today, N for others
+
+
+@dataclass
+class ParsedCommand:
+    verb: CommandVerb
+    time_range: TimeRange
+    original_text: str
+
+    # Backward compatibility properties
+    @property
+    def action(self) -> str:
+        """Alias for verb.value (backward compat)."""
+        return self.verb.value
+
+    @property
+    def window(self) -> TimeWindowSpec:
+        """Map TimeRange back to TimeWindowSpec (backward compat)."""
+        if self.time_range.range_type == "today":
+            return TimeWindowSpec(raw="today", kind="today", seconds=None)
+        seconds_map = {
+            "minutes": 60,
+            "hours": 3600,
+            "days": 86400,
+        }
+        raw_map = {"minutes": "m", "hours": "h", "days": "d"}
+        seconds = self.time_range.value * seconds_map[self.time_range.range_type]
+        return TimeWindowSpec(
+            raw=f"{self.time_range.value}{raw_map[self.time_range.range_type]}",
+            kind="relative",
+            seconds=seconds,
+        )
+
+
+class ParseError(Exception):
+    """Raised when a command has invalid syntax."""
+
+    def __init__(self, message: str):
+        self.message = message
+        super().__init__(message)
+
+
+_VERB_VALUES = {v.value for v in CommandVerb}
+
+_RANGE_PATTERN = re.compile(
+    r"^(today|(\d+)\s*(h|hour|hours|hr|hrs|d|day|days|m|min|mins|minute|minutes))$",
     re.IGNORECASE,
 )
 
 
-@dataclass(frozen=True)
-class ParsedCommand:
-    mention: str
-    action: str
-    window: TimeWindowSpec
-    original_text: str
+def _parse_range(text: str) -> TimeRange:
+    """Parse a time range string into a TimeRange."""
+    text = text.strip().lower()
+    m = _RANGE_PATTERN.match(text)
+    if not m:
+        raise ParseError(f"Invalid time range: {text}")
+    if m.group(1) == "today":
+        return TimeRange(range_type="today", value=0)
+    value = int(m.group(2))
+    unit = m.group(3)
+    if unit in ("h", "hour", "hours", "hr", "hrs"):
+        return TimeRange(range_type="hours", value=value)
+    if unit in ("d", "day", "days"):
+        return TimeRange(range_type="days", value=value)
+    if unit in ("m", "min", "mins", "minute", "minutes"):
+        return TimeRange(range_type="minutes", value=value)
+    raise ParseError(f"Invalid time range unit: {unit}")
 
 
-def parse_command(text: str, expected_bot_username: str) -> ParsedCommand:
-    match = _COMMAND_RE.match(text)
-    if not match:
-        raise ValueError("Command must match '@<bot> summarize|export <window>'")
-    mention = match.group("mention")
-    if mention.lower() != expected_bot_username.lstrip("@").lower():
-        raise ValueError(f"Unexpected bot mention: @{mention}")
-    action = match.group("action").lower()
-    window = parse_time_window(match.group("window"))
-    return ParsedCommand(mention=mention, action=action, window=window, original_text=text)
+def _parse_verb(text: str) -> CommandVerb:
+    """Parse a verb string into a CommandVerb."""
+    text = text.strip().lower()
+    if text not in _VERB_VALUES:
+        raise ParseError(f"Unknown command: {text}")
+    return CommandVerb(text)
+
+
+def parse_command(text: str, bot_username: str) -> ParsedCommand | None:
+    """Parse a bot command from text.
+
+    Returns None if the text doesn't mention the bot and isn't a slash command.
+    Raises ParseError on invalid syntax.
+    """
+    if not text:
+        return None
+
+    # Check for bot mention anywhere in text (case-insensitive)
+    mention_pattern = re.compile(rf"@{re.escape(bot_username)}\b", re.IGNORECASE)
+    mention_match = mention_pattern.search(text)
+
+    if mention_match:
+        # Get the text after the mention
+        after_mention = text[mention_match.end() :].strip()
+    else:
+        # Check for slash command format: /verb range
+        slash_match = re.match(r"^/\s*(\S+)\s+(.+)$", text.strip())
+        if slash_match:
+            verb_str = slash_match.group(1)
+            range_str = slash_match.group(2).strip()
+            # Reject extra text after the range
+            parts = range_str.split()
+            if len(parts) > 2:
+                raise ParseError(build_help_text(bot_username))
+            verb = _parse_verb(verb_str)
+            time_range = _parse_range(range_str)
+            return ParsedCommand(verb=verb, time_range=time_range, original_text=text)
+        return None
+
+    # Parse after mention: verb range (no extra text)
+    after = after_mention.strip()
+    parts = after.split()
+    if len(parts) < 2:
+        raise ParseError(build_help_text(bot_username))
+    if len(parts) > 3:
+        raise ParseError(build_help_text(bot_username))
+
+    verb_str = parts[0]
+    range_str = " ".join(parts[1:])
+
+    verb = _parse_verb(verb_str)
+    time_range = _parse_range(range_str)
+
+    return ParsedCommand(verb=verb, time_range=time_range, original_text=text)
+
+
+def build_help_text(bot_username: str) -> str:
+    """Return the usage help message."""
+    return f"Usage: @{bot_username} summarize|export today|<N>h|<N>d|<N>m"
