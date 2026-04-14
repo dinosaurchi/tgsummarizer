@@ -99,7 +99,6 @@ class TestReplySender:
         artifact_path = tmp_path / "test-summary.md"
         artifact_path.write_text("summary content", encoding="utf-8")
 
-        self.bot.send_message.return_value = MagicMock(message_id=200)
         self.bot.send_document.return_value = MagicMock(message_id=201)
 
         range_start = datetime(2026, 4, 14, 0, 0, tzinfo=UTC)
@@ -116,12 +115,12 @@ class TestReplySender:
             chunk_count=2,
         )
         assert msg_id == 201
-        assert self.bot.send_message.await_count == 1
+        assert self.bot.send_message.await_count == 0
         assert self.bot.send_document.await_count == 1
 
-        # Verify text content
-        call_args = self.bot.send_message.call_args
-        text = call_args.kwargs["text"]
+        # Verify caption content
+        call_args = self.bot.send_document.call_args
+        text = call_args.kwargs["caption"]
         assert "backend-bugs" in text
         assert "250" in text
         assert "2 chunk" in text

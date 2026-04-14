@@ -78,9 +78,9 @@ class ReplySender:
         range_end: datetime,
         chunk_count: int,
     ) -> int:
-        """Send summary result: short text + markdown file attachment.
+        """Send summary result as a single document reply with caption.
 
-        Returns the sent file message ID.
+        Returns the sent message ID.
         """
         text = (
             f"\U0001f4dd Summary complete \u2014 {topic_slug}\n"
@@ -88,15 +88,11 @@ class ReplySender:
             f"to {format_timestamp(range_end)}\n"
             f"{chunk_count} chunk(s) processed"
         )
-        await self.bot.send_message(
-            chat_id=chat_id,
-            text=text,
-            reply_to_message_id=reply_to_message_id,
-        )
         with open(artifact_path, "rb") as f:
             doc = await self.bot.send_document(
                 chat_id=chat_id,
                 document=f,
+                caption=text,
                 reply_to_message_id=reply_to_message_id,
             )
         return doc.message_id
