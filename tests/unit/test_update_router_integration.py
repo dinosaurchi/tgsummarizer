@@ -409,9 +409,9 @@ class TestTopicTitleEnrichment:
         resolver = TopicTitleResolver()
 
         reply_sender = _make_mock_reply_sender()
-        topic_mock = MagicMock()
-        topic_mock.name = "Backend Bugs"
-        reply_sender.bot.get_forum_topic_info = AsyncMock(return_value=topic_mock)
+        reply_sender.bot.do_api_request = AsyncMock(
+            return_value={"name": "Backend Bugs", "icon_color": 0}
+        )
 
         router = _make_router(summary_orchestrator=mock_orch)
         router.reply_sender = reply_sender
@@ -445,7 +445,7 @@ class TestTopicTitleEnrichment:
         resolver.put(chat_id=-1001, thread_id=7, title="General Discussion")
 
         reply_sender = _make_mock_reply_sender()
-        reply_sender.bot.get_forum_topic_info = AsyncMock()
+        reply_sender.bot.do_api_request = AsyncMock()
 
         router = _make_router(summary_orchestrator=mock_orch)
         router.reply_sender = reply_sender
@@ -470,7 +470,7 @@ class TestTopicTitleEnrichment:
         mock_orch.run_summary.assert_awaited_once()
         call_kwargs = mock_orch.run_summary.call_args[1]
         assert call_kwargs["topic_slug"] == "general-discussion"
-        reply_sender.bot.get_forum_topic_info.assert_not_awaited()
+        reply_sender.bot.do_api_request.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_no_enrichment_when_already_has_title(self, tmp_path) -> None:
@@ -479,7 +479,7 @@ class TestTopicTitleEnrichment:
         resolver = TopicTitleResolver()
 
         reply_sender = _make_mock_reply_sender()
-        reply_sender.bot.get_forum_topic_info = AsyncMock()
+        reply_sender.bot.do_api_request = AsyncMock()
 
         router = _make_router(summary_orchestrator=mock_orch)
         router.reply_sender = reply_sender
@@ -505,4 +505,4 @@ class TestTopicTitleEnrichment:
         mock_orch.run_summary.assert_awaited_once()
         call_kwargs = mock_orch.run_summary.call_args[1]
         assert call_kwargs["topic_slug"] == "existing-topic"
-        reply_sender.bot.get_forum_topic_info.assert_not_awaited()
+        reply_sender.bot.do_api_request.assert_not_awaited()

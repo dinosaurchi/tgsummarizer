@@ -26,10 +26,14 @@ class TopicTitleResolver:
             return cached
 
         try:
-            topic = await bot.get_forum_topic_info(chat_id=chat_id, message_thread_id=thread_id)
-            if topic and topic.name:
-                self._cache[(chat_id, thread_id)] = topic.name
-                return topic.name
+            result = await bot.do_api_request(
+                "getForumTopicInfo",
+                api_kwargs={"chat_id": chat_id, "message_thread_id": thread_id},
+            )
+            name = result.get("name") if isinstance(result, dict) else getattr(result, "name", None)
+            if name:
+                self._cache[(chat_id, thread_id)] = name
+                return name
         except Exception:
             logger.debug(
                 "Failed to resolve topic title for chat_id=%s thread_id=%s",
