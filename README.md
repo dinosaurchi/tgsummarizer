@@ -47,19 +47,40 @@ A Telegram bot that summarizes topics and group conversations using OpenCode for
 
 ## Bot Commands
 
-| Command | Description |
-|---------|-------------|
-| `/summary` | Generate a summary of recent messages |
-| `/export` | Export messages to a file |
+### Export (deterministic, no LLM)
+```
+@sumbot export today
+@sumbot export 2h
+@sumbot export 3 days
+@sumbot export 45m
+```
 
-## Debug API Endpoints
+### Summarize (OpenCode-powered)
+```
+@sumbot summarize today
+@sumbot summarize 2h
+@sumbot summarize 3 days
+```
+
+## Debug API
+
+After `make up`, these endpoints are available at http://localhost:8080:
 
 | Endpoint | Description |
 |----------|-------------|
-| `GET /healthz` | Health check endpoint |
-| `GET /state` | Current runtime state |
-| `GET /checks/telegram` | Verify Telegram credentials |
-| `GET /checks/opencode` | Verify OpenCode availability (placeholder) |
+| `GET /healthz` | Process liveness |
+| `GET /readyz` | Dependency readiness |
+| `GET /state` | Runtime state and counters |
+| `GET /checks/telegram` | Telegram connectivity info |
+| `GET /checks/opencode` | OpenCode availability info |
+
+## Architecture
+
+- Messages are continuously ingested into PostgreSQL
+- Edited messages archive the previous version before updating
+- Export is deterministic: queries DB → renders markdown → sends file
+- Summarize uses OpenCode: count → chunk plan → export chunks → summarize → merge
+- All artifacts are saved to `./runtime/artifacts/`
 
 ## Development
 

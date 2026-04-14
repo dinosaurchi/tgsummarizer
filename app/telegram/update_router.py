@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import TYPE_CHECKING
 
 from app.ingestion.ingest_service import IngestService
@@ -100,15 +101,15 @@ class UpdateRouter:
         # Step 3: Try to parse as command
         try:
             parsed = parse_command(text, self.bot_username)
-        except ParseError as e:
+        except ParseError:
             try:
-                await self.reply_sender.send_text_reply(
+                await self.reply_sender.send_invalid_command_reply(
                     chat_id=message["chat"]["id"],
                     reply_to_message_id=message["message_id"],
-                    text=e.message,
+                    bot_username=self.bot_username,
                 )
             except Exception:
-                logger.exception("Error sending parse error reply")
+                logger.exception("Error sending invalid command reply")
             return
 
         if parsed is None:
@@ -118,27 +119,11 @@ class UpdateRouter:
         scope = resolve_scope(update_dict)
         resolved_range = resolve_time_range(parsed.time_range, self.timezone_name)
 
-        # Step 5: Check concurrency lock
-        if self.run_lock is not None and not self.run_lock.acquire(scope.chat_id, scope.thread_id):
-            try:
-                await self.reply_sender.send_text_reply(
-                    chat_id=scope.chat_id,
-                    reply_to_message_id=message["message_id"],
-                    text="A request is already being processed for this topic. Please wait.",
-                )
-            except Exception:
-                logger.exception("Error sending lock busy reply")
-            return
-
-        try:
-            # Step 6: Execute the command
-            if parsed.verb == CommandVerb.EXPORT:
-                await self._handle_export(message, scope, resolved_range)
-            elif parsed.verb == CommandVerb.SUMMARIZE:
-                await self._handle_summarize(message, scope, resolved_range)
-        finally:
-            if self.run_lock is not None:
-                self.run_lock.release(scope.chat_id, scope.thread_id)
+        # Step 5: Execute the command
+        if parsed.verb == CommandVerb.EXPORT:
+            await self._handle_export(message, scope, resolved_range)
+        elif parsed.verb == CommandVerb.SUMMARIZE:
+            await self._handle_summarize(message, scope, resolved_range)
 
     async def _handle_export(
         self,
@@ -153,6 +138,17 @@ class UpdateRouter:
         from_user = message.get("from")
         user_id = from_user.get("id") if from_user else None
 
+        logger.info(
+            "run_type=export chat_id=%s thread_id=%s topic=%s "
+            "range_start=%s range_end=%s status=running",
+            scope.chat_id,
+            scope.thread_id,
+            scope.topic_slug,
+            resolved_range.range_start.isoformat(),
+            resolved_range.range_end.isoformat(),
+        )
+        t0 = time.monotonic()
+
         try:
             artifact_path, message_count = await self.export_service.run_export(
                 chat_id=scope.chat_id,
@@ -164,7 +160,7 @@ class UpdateRouter:
                 requested_by_user_id=user_id,
                 trigger_message_id=message["message_id"],
             )
-            await self.reply_sender.send_export_reply(
+            reply_message_id = await self.reply_sender.send_export_reply(
                 chat_id=scope.chat_id,
                 reply_to_message_id=message["message_id"],
                 artifact_path=artifact_path,
@@ -173,9 +169,35 @@ class UpdateRouter:
                 range_start=resolved_range.range_start,
                 range_end=resolved_range.range_end,
             )
+
+            # Store reply_message_id in artifact_run
+            await self.export_service.store_reply_message_id(
+                artifact_path=artifact_path,
+                reply_message_id=reply_message_id,
+            )
+
             self.runtime_state.mark_export_success()
+            elapsed = time.monotonic() - t0
+            logger.info(
+                "run_type=export chat_id=%s thread_id=%s topic=%s "
+                "status=completed duration=%.2fs messages=%d",
+                scope.chat_id,
+                scope.thread_id,
+                scope.topic_slug,
+                elapsed,
+                message_count,
+            )
         except Exception as e:
-            logger.exception("Export failed for chat_id=%s", scope.chat_id)
+            elapsed = time.monotonic() - t0
+            logger.exception(
+                "run_type=export chat_id=%s thread_id=%s topic=%s "
+                "status=failed duration=%.2fs error=%s",
+                scope.chat_id,
+                scope.thread_id,
+                scope.topic_slug,
+                elapsed,
+                e,
+            )
             try:
                 await self.reply_sender.send_error_reply(
                     chat_id=scope.chat_id,
@@ -189,6 +211,17 @@ class UpdateRouter:
         """Handle a summarize command using the SummaryOrchestrator."""
         assert self.reply_sender is not None
 
+        # Check concurrency lock
+        if self.run_lock is not None and not self.run_lock.acquire(scope.chat_id, scope.thread_id):
+            try:
+                await self.reply_sender.send_already_running_reply(
+                    chat_id=scope.chat_id,
+                    reply_to_message_id=message["message_id"],
+                )
+            except Exception:
+                logger.exception("Error sending already-running reply")
+            return
+
         self.runtime_state.mark_summary_requested()
 
         if self.summary_orchestrator is None:
@@ -197,10 +230,23 @@ class UpdateRouter:
                 reply_to_message_id=message["message_id"],
                 error_message="Summarization is not available (OpenCode not configured).",
             )
+            if self.run_lock is not None:
+                self.run_lock.release(scope.chat_id, scope.thread_id)
             return
 
         from_user = message.get("from")
         user_id = from_user.get("id") if from_user else None
+
+        logger.info(
+            "run_type=summary chat_id=%s thread_id=%s topic=%s "
+            "range_start=%s range_end=%s status=running",
+            scope.chat_id,
+            scope.thread_id,
+            scope.topic_slug,
+            resolved_range.range_start.isoformat(),
+            resolved_range.range_end.isoformat(),
+        )
+        t0 = time.monotonic()
 
         try:
             result = await self.summary_orchestrator.run_summary(
@@ -213,7 +259,7 @@ class UpdateRouter:
                 requested_by_user_id=user_id,
                 trigger_message_id=message["message_id"],
             )
-            await self.reply_sender.send_summary_reply(
+            reply_message_id = await self.reply_sender.send_summary_reply(
                 chat_id=scope.chat_id,
                 reply_to_message_id=message["message_id"],
                 artifact_path=result["artifact_path"],
@@ -223,8 +269,38 @@ class UpdateRouter:
                 range_end=resolved_range.range_end,
                 chunk_count=result["chunk_count"],
             )
+
+            # Store reply_message_id in artifact_run
+            await self.summary_orchestrator.store_reply_message_id(
+                artifact_path=result["artifact_path"],
+                reply_message_id=reply_message_id,
+            )
+
+            # Update runtime state
+            self.runtime_state.mark_summary_success()
+
+            elapsed = time.monotonic() - t0
+            logger.info(
+                "run_type=summary chat_id=%s thread_id=%s topic=%s "
+                "status=completed duration=%.2fs messages=%d chunks=%d",
+                scope.chat_id,
+                scope.thread_id,
+                scope.topic_slug,
+                elapsed,
+                result["message_count"],
+                result["chunk_count"],
+            )
         except Exception as e:
-            logger.exception("Summary failed for chat_id=%s", scope.chat_id)
+            elapsed = time.monotonic() - t0
+            logger.exception(
+                "run_type=summary chat_id=%s thread_id=%s topic=%s "
+                "status=failed duration=%.2fs error=%s",
+                scope.chat_id,
+                scope.thread_id,
+                scope.topic_slug,
+                elapsed,
+                e,
+            )
             try:
                 await self.reply_sender.send_error_reply(
                     chat_id=scope.chat_id,
@@ -233,3 +309,6 @@ class UpdateRouter:
                 )
             except Exception:
                 logger.exception("Error sending summary failure reply")
+        finally:
+            if self.run_lock is not None:
+                self.run_lock.release(scope.chat_id, scope.thread_id)

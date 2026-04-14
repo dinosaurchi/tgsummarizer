@@ -207,7 +207,20 @@ class TestBuildHelpText:
 
     def test_help_text_format(self) -> None:
         text = build_help_text("mybot")
-        assert text.startswith("Usage: @mybot")
+        # New format starts with the invalid command warning
+        assert "Invalid command" in text
+        assert "@mybot" in text
+
+    def test_help_text_includes_examples(self) -> None:
+        text = build_help_text("mybot")
+        assert "today" in text
+        assert "2h" in text
+        assert "3 days" in text
+
+    def test_help_text_includes_usage_line(self) -> None:
+        text = build_help_text("mybot")
+        assert "Usage:" in text
+        assert "summarize|export" in text
 
 
 class TestMinuteVariants:

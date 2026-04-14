@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -77,6 +78,8 @@ class SummaryOrchestrator:
         - status: str
         """
         run_id: int | None = None
+        t0 = time.monotonic()
+        temp_dir: str | None = None
 
         try:
             # Step 1: Create artifact_run record
@@ -120,8 +123,25 @@ class SummaryOrchestrator:
             chunk_plan = self.chunk_planner.plan(total_count)
             chunk_summaries: list[str] = []
 
+            logger.info(
+                "run_type=summary run_id=%s chat_id=%s thread_id=%s topic=%s "
+                "messages=%d chunks=%d chunk_plan_created",
+                run_id,
+                chat_id,
+                thread_id,
+                topic_slug,
+                total_count,
+                len(chunk_plan.chunks),
+            )
+
             # Step 5: Process each chunk
             for chunk_spec in chunk_plan.chunks:
+                logger.info(
+                    "run_type=summary run_id=%s chunk=%d/%d status=processing",
+                    run_id,
+                    chunk_spec.chunk_index + 1,
+                    len(chunk_plan.chunks),
+                )
                 chunk_summary = await self._process_chunk(
                     run_id=run_id,
                     chat_id=chat_id,
@@ -133,11 +153,22 @@ class SummaryOrchestrator:
                     total_chunks=len(chunk_plan.chunks),
                 )
                 chunk_summaries.append(chunk_summary)
+                logger.info(
+                    "run_type=summary run_id=%s chunk=%d/%d status=completed",
+                    run_id,
+                    chunk_spec.chunk_index + 1,
+                    len(chunk_plan.chunks),
+                )
 
             # Step 6: Merge if multiple chunks
             if len(chunk_summaries) == 1:
                 final_summary = chunk_summaries[0]
             else:
+                logger.info(
+                    "run_type=summary run_id=%s status=merging chunks=%d",
+                    run_id,
+                    len(chunk_summaries),
+                )
                 merge_prompt = self.prompt_builder.build_merge_prompt(chunk_summaries, topic_slug)
                 raw_output = await self.opencode_runner.run(merge_prompt)
                 final_summary = self.result_parser.parse(raw_output)
@@ -156,16 +187,22 @@ class SummaryOrchestrator:
                     run_id,
                     status="completed",
                     artifact_path=artifact_path,
+                    completed_at=datetime.now(UTC),
                 )
                 await db.commit()
 
             # Step 9: Update runtime state
             self.runtime_state.mark_summary_success()
 
+            elapsed = time.monotonic() - t0
             logger.info(
-                "Summary completed: run_id=%s path=%s messages=%d chunks=%d",
+                "run_type=summary run_id=%s chat_id=%s thread_id=%s topic=%s "
+                "status=completed duration=%.2fs messages=%d chunks=%d",
                 run_id,
-                artifact_path,
+                chat_id,
+                thread_id,
+                topic_slug,
+                elapsed,
                 total_count,
                 len(chunk_plan.chunks),
             )
@@ -188,6 +225,24 @@ class SummaryOrchestrator:
             self.runtime_state.mark_summary_failure(str(e))
             await self._mark_run_failed(run_id, str(e))
             raise
+
+        finally:
+            # Clean up any temp files
+            if temp_dir:
+                self.artifact_writer.cleanup_temp_files(temp_dir)
+
+    async def store_reply_message_id(self, artifact_path: str, reply_message_id: int) -> None:
+        """Store the reply_message_id for the most recent summary run."""
+        try:
+            async with self.session_factory() as db:
+                await self.repository.update_artifact_run_by_path(
+                    db,
+                    artifact_path,
+                    reply_message_id=reply_message_id,
+                )
+                await db.commit()
+        except Exception:
+            logger.exception("Failed to store reply_message_id for summary")
 
     async def _process_chunk(
         self,

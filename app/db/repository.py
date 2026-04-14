@@ -170,6 +170,26 @@ class MessageRepository:
         await db.refresh(run)
         return run
 
+    async def update_artifact_run_by_path(
+        self, db: AsyncSession, artifact_path: str, **kwargs: Any
+    ) -> ArtifactRun | None:
+        """Update the most recent completed artifact run matching artifact_path."""
+        result = await db.execute(
+            select(ArtifactRun)
+            .where(ArtifactRun.artifact_path == artifact_path)
+            .order_by(ArtifactRun.id.desc())
+            .limit(1)
+        )
+        run = result.scalar_one_or_none()
+        if run is None:
+            return None
+        for key, value in kwargs.items():
+            if hasattr(run, key):
+                setattr(run, key, value)
+        await db.flush()
+        await db.refresh(run)
+        return run
+
     async def get_total_message_count(self, db: AsyncSession) -> int:
         """Get total number of messages."""
         result = await db.execute(select(func.count()).select_from(TelegramMessage))

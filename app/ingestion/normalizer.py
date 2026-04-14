@@ -82,6 +82,18 @@ def normalize_message(update: dict[str, Any]) -> dict[str, Any]:
     if forum_topic:
         thread_title = forum_topic.get("name")
 
+    # Also check message.forum_topic_created directly (for topic creation events)
+    if thread_title is None:
+        msg_forum_topic = message.get("forum_topic_created") or {}
+        if msg_forum_topic:
+            thread_title = msg_forum_topic.get("name")
+
+    # Fall back to reply_to_message.message_thread_id for context
+    if thread_title is None and reply_to:
+        reply_thread_title = reply_to.get("thread_title")
+        if reply_thread_title:
+            thread_title = reply_thread_title
+
     return {
         "chat_id": chat.get("id"),
         "chat_title": chat.get("title"),

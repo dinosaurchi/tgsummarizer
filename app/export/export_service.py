@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -115,6 +115,7 @@ class ExportService:
                     run_id,
                     status="completed",
                     artifact_path=artifact_path_str,
+                    completed_at=datetime.now(UTC),
                 )
                 await db.commit()
 
@@ -142,6 +143,19 @@ class ExportService:
                 except Exception:
                     logger.exception("Failed to update artifact_run status to failed")
             raise
+
+    async def store_reply_message_id(self, artifact_path: str, reply_message_id: int) -> None:
+        """Store the reply_message_id for the most recent export run."""
+        try:
+            async with self.session_factory() as db:
+                await self.repository.update_artifact_run_by_path(
+                    db,
+                    artifact_path,
+                    reply_message_id=reply_message_id,
+                )
+                await db.commit()
+        except Exception:
+            logger.exception("Failed to store reply_message_id for export")
 
 
 def write_export(*, output_dir: Path, topic_name: str, content: str, at: datetime) -> Path:

@@ -143,5 +143,12 @@ def parse_command(text: str, bot_username: str) -> ParsedCommand | None:
 
 
 def build_help_text(bot_username: str) -> str:
-    """Return the usage help message."""
-    return f"Usage: @{bot_username} summarize|export today|<N>h|<N>d|<N>m"
+    """Return the full usage help message."""
+    return (
+        "\u26a0\ufe0f Invalid command.\n\n"
+        f"Usage: @{bot_username} summarize|export today|<N>h|<N>d|<N>m\n\n"
+        "Examples:\n"
+        f"  @{bot_username} summarize today\n"
+        f"  @{bot_username} export 2h\n"
+        f"  @{bot_username} summarize 3 days"
+    )

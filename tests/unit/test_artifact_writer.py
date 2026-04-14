@@ -62,3 +62,39 @@ class TestArtifactWriter:
         ts = datetime(2026, 4, 14, 12, 30, tzinfo=UTC)
         writer.write_summary("lazy-dir-test", "content", ts)
         assert new_dir.exists()
+
+    def test_cleanup_does_not_remove_final_artifacts(self, tmp_path) -> None:
+        """Test that cleanup only removes the temp dir, not the artifacts dir."""
+        # Create artifacts dir with a final artifact
+        artifacts_dir = tmp_path / "artifacts"
+        artifacts_dir.mkdir()
+        (artifacts_dir / "summary-final.md").write_text("final summary")
+
+        # Create temp dir inside tmp_path (not inside artifacts)
+        temp_dir = tmp_path / "temp_work"
+        temp_dir.mkdir()
+        (temp_dir / "chunk_1_transcript.md").write_text("chunk 1")
+        (temp_dir / "chunk_2_transcript.md").write_text("chunk 2")
+
+        writer = ArtifactWriter(str(artifacts_dir))
+        writer.cleanup_temp_files(str(temp_dir))
+
+        # Temp dir should be gone
+        assert not temp_dir.exists()
+
+        # Final artifact should still be there
+        assert (artifacts_dir / "summary-final.md").exists()
+        assert (artifacts_dir / "summary-final.md").read_text() == "final summary"
+
+    def test_cleanup_nested_temp_files(self, tmp_path) -> None:
+        """Test cleaning up temp dir with nested subdirectories."""
+        temp_dir = tmp_path / "temp_work"
+        temp_dir.mkdir()
+        nested = temp_dir / "nested"
+        nested.mkdir()
+        (nested / "file.txt").write_text("nested content")
+
+        writer = ArtifactWriter(str(tmp_path))
+        writer.cleanup_temp_files(str(temp_dir))
+        assert not temp_dir.exists()
+        assert not nested.exists()

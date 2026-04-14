@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.telegram.reply_sender import ReplySender
+from app.telegram.reply_sender import ReplySender, format_timestamp
 
 
 def _make_mock_bot():
@@ -16,6 +16,26 @@ def _make_mock_bot():
     bot.send_message = AsyncMock()
     bot.send_document = AsyncMock()
     return bot
+
+
+class TestFormatTimestamp:
+    def test_formats_utc_datetime(self) -> None:
+        dt = datetime(2026, 4, 14, 8, 0, tzinfo=UTC)
+        result = format_timestamp(dt)
+        assert result == "2026-04-14 08:00 +0000"
+
+    def test_formats_with_timezone(self) -> None:
+        from zoneinfo import ZoneInfo
+
+        dt = datetime(2026, 4, 14, 15, 30, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))
+        result = format_timestamp(dt)
+        assert "2026-04-14 15:30" in result
+        assert "+0700" in result
+
+    def test_formats_midnight(self) -> None:
+        dt = datetime(2026, 1, 1, 0, 0, tzinfo=UTC)
+        result = format_timestamp(dt)
+        assert "2026-01-01 00:00" in result
 
 
 class TestReplySender:
@@ -40,7 +60,7 @@ class TestReplySender:
 
     @pytest.mark.asyncio
     async def test_send_export_reply(self, tmp_path) -> None:
-        # Create a dummy file
+        """Test sending an export reply with file attachment."""
         artifact_path = tmp_path / "test-export.md"
         artifact_path.write_text("test content", encoding="utf-8")
 
@@ -69,6 +89,9 @@ class TestReplySender:
         text = call_args.kwargs["text"]
         assert "backend-bugs" in text
         assert "184" in text
+        assert "Export complete" in text
+        # Verify formatted timestamps are present (not ISO format)
+        assert "2026-04-14" in text
 
     @pytest.mark.asyncio
     async def test_send_summary_reply(self, tmp_path) -> None:
@@ -102,6 +125,7 @@ class TestReplySender:
         assert "backend-bugs" in text
         assert "250" in text
         assert "2 chunk" in text
+        assert "Summary complete" in text
 
     @pytest.mark.asyncio
     async def test_send_error_reply(self) -> None:
@@ -119,3 +143,71 @@ class TestReplySender:
         text = call_args.kwargs["text"]
         assert "Error" in text
         assert "OpenCode not available" in text
+
+    @pytest.mark.asyncio
+    async def test_send_already_running_reply(self) -> None:
+        """Test sending an already-running reply."""
+        self.bot.send_message.return_value = MagicMock(message_id=400)
+
+        msg_id = await self.sender.send_already_running_reply(
+            chat_id=-1001,
+            reply_to_message_id=42,
+        )
+        assert msg_id == 400
+
+        call_args = self.bot.send_message.call_args
+        text = call_args.kwargs["text"]
+        assert "already running" in text.lower()
+        assert "wait" in text.lower()
+
+    @pytest.mark.asyncio
+    async def test_send_invalid_command_reply(self) -> None:
+        """Test sending an invalid command help reply."""
+        self.bot.send_message.return_value = MagicMock(message_id=500)
+
+        msg_id = await self.sender.send_invalid_command_reply(
+            chat_id=-1001,
+            reply_to_message_id=42,
+            bot_username="sumbot",
+        )
+        assert msg_id == 500
+
+        call_args = self.bot.send_message.call_args
+        text = call_args.kwargs["text"]
+        assert "Invalid command" in text
+        assert "@sumbot" in text
+        assert "summarize" in text
+        assert "export" in text
+        assert "today" in text
+        assert "2h" in text
+        assert "3 days" in text
+
+    @pytest.mark.asyncio
+    async def test_export_reply_uses_formatted_timestamps(self, tmp_path) -> None:
+        """Test that export reply uses formatted timestamps, not full ISO."""
+        artifact_path = tmp_path / "test-export.md"
+        artifact_path.write_text("test", encoding="utf-8")
+
+        self.bot.send_message.return_value = MagicMock(message_id=100)
+        self.bot.send_document.return_value = MagicMock(message_id=101)
+
+        range_start = datetime(2026, 4, 14, 8, 0, tzinfo=UTC)
+        range_end = datetime(2026, 4, 14, 10, 30, tzinfo=UTC)
+
+        await self.sender.send_export_reply(
+            chat_id=-1001,
+            reply_to_message_id=42,
+            artifact_path=str(artifact_path),
+            topic_slug="test",
+            message_count=10,
+            range_start=range_start,
+            range_end=range_end,
+        )
+
+        call_args = self.bot.send_message.call_args
+        text = call_args.kwargs["text"]
+        # Should have human-readable format, not ISO "T" separator
+        assert "2026-04-14 08:00" in text
+        assert "2026-04-14 10:30" in text
+        # Should NOT have ISO format with "T"
+        assert "T" not in text

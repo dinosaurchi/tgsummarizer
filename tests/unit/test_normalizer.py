@@ -251,3 +251,87 @@ class TestNormalizeMessage:
         }
         result = normalize_message(update)
         assert result["from_display_name"] == "Unknown"
+
+    def test_thread_title_from_forum_topic_created_in_reply(self) -> None:
+        """Test thread_title extracted from reply_to_message.forum_topic_created."""
+        update = {
+            "update_id": 1,
+            "message": {
+                "message_id": 1,
+                "chat": {"id": -1001},
+                "from": {"id": 999, "first_name": "Alice"},
+                "date": 1744636800,
+                "text": "First message in topic",
+                "message_thread_id": 42,
+                "reply_to_message": {
+                    "message_id": 0,
+                    "forum_topic_created": {"name": "Backend Bugs"},
+                },
+            },
+        }
+        result = normalize_message(update)
+        assert result["thread_title"] == "Backend Bugs"
+
+    def test_thread_title_from_message_forum_topic_created(self) -> None:
+        """Test thread_title extracted from message.forum_topic_created directly."""
+        update = {
+            "update_id": 1,
+            "message": {
+                "message_id": 1,
+                "chat": {"id": -1001},
+                "from": {"id": 999, "first_name": "Alice"},
+                "date": 1744636800,
+                "text": "First message",
+                "message_thread_id": 42,
+                "forum_topic_created": {"name": "General Discussion"},
+            },
+        }
+        result = normalize_message(update)
+        assert result["thread_title"] == "General Discussion"
+
+    def test_thread_title_from_reply_thread_title(self) -> None:
+        """Test thread_title extracted from reply_to_message.thread_title."""
+        update = {
+            "update_id": 1,
+            "message": {
+                "message_id": 2,
+                "chat": {"id": -1001},
+                "from": {"id": 999, "first_name": "Bob"},
+                "date": 1744636800,
+                "text": "Reply in topic",
+                "message_thread_id": 42,
+                "reply_to_message": {
+                    "message_id": 1,
+                    "thread_title": "Feature Requests",
+                },
+            },
+        }
+        result = normalize_message(update)
+        assert result["thread_title"] == "Feature Requests"
+
+    def test_thread_title_priority_reply_forum_over_reply_thread(self) -> None:
+        """Test that forum_topic_created takes priority over reply thread_title."""
+        update = {
+            "update_id": 1,
+            "message": {
+                "message_id": 1,
+                "chat": {"id": -1001},
+                "from": {"id": 999, "first_name": "Alice"},
+                "date": 1744636800,
+                "text": "First message",
+                "message_thread_id": 42,
+                "reply_to_message": {
+                    "message_id": 0,
+                    "forum_topic_created": {"name": "Bug Reports"},
+                    "thread_title": "Old Title",
+                },
+            },
+        }
+        result = normalize_message(update)
+        assert result["thread_title"] == "Bug Reports"
+
+    def test_no_thread_title_when_none_available(self) -> None:
+        """Test thread_title is None when no source provides it."""
+        update = _make_message_update()
+        result = normalize_message(update)
+        assert result["thread_title"] is None
