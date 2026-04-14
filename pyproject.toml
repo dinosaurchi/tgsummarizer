@@ -53,6 +53,9 @@ indent-style = "space"
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+markers = [
+    "e2e: manual live end-to-end tests that require Telegram/OpenCode runtime access",
+]
 
 [tool.mypy]
 python_version = "3.12"

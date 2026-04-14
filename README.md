@@ -44,6 +44,7 @@ A Telegram bot that summarizes topics and group conversations using OpenCode for
 | `make format` | Check code formatting |
 | `make build` | Build Docker images |
 | `make test` | Run tests with pytest |
+| `make test-e2e` | Run manual live Telegram/OpenCode e2e tests |
 | `make up` | Start services in detached mode |
 | `make down` | Stop services |
 | `make logs` | Follow bot logs |
@@ -155,6 +156,30 @@ uv run pytest tests/unit/test_command_parser.py -v
 ```bash
 make test
 ```
+
+### Running Manual E2E Tests
+
+`tests/e2e` is intentionally excluded from normal CI and `make test`.
+
+```bash
+make test-e2e
+```
+
+This live test requires:
+- `.env` with a real `TELEGRAM_BOT_TOKEN` and `TELEGRAM_TEST_CHAT_ID`
+- a reachable database configured for the app
+- working OpenCode credentials/runtime
+
+`make test-e2e` runs inside a one-off `bot` container on the compose network so it can reach the
+same `db` and OpenCode configuration as the app.
+
+The current e2e flow is a hybrid:
+- it posts visible seed messages to the Telegram test chat as the bot
+- it seeds matching recent messages through the app ingestion layer
+- it triggers `@bot summarize 1m` through the real update router and real Telegram bot client
+
+This is intentional because a bot token alone cannot impersonate a normal Telegram user to send a
+fully live incoming command update.
 
 ### Running Linter
 

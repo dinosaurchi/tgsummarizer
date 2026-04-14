@@ -1,6 +1,6 @@
 COMPOSE ?= docker compose
 
-.PHONY: lint build test up down logs shell check-credentials check-opencode db-upgrade format
+.PHONY: lint build test test-e2e up down logs shell check-credentials check-opencode db-upgrade format
 
 lint:
 	uv run ruff check .
@@ -12,7 +12,10 @@ build:
 	$(COMPOSE) build
 
 test:
-	uv run pytest tests/ -v
+	uv run pytest tests/ -v --ignore=tests/e2e
+
+test-e2e:
+	$(COMPOSE) run --rm --build -e RUN_E2E_TELEGRAM=1 bot uv run pytest tests/e2e/ -v -s
 
 up:
 	$(COMPOSE) up --build -d
