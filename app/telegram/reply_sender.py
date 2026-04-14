@@ -88,9 +88,9 @@ class ReplySender:
         Returns the sent file message ID.
         """
         text = (
-            f"\U0001f4cb Export complete \u2014 {topic_slug}\n"
-            f"{message_count} messages from {format_timestamp(range_start)} "
-            f"to {format_timestamp(range_end)}"
+            f"\U0001f4cb Your export is ready for {topic_slug}.\n"
+            f"It includes {message_count} messages from {format_timestamp(range_start)} "
+            f"to {format_timestamp(range_end)}."
         )
         await self.bot.send_message(
             chat_id=chat_id,
@@ -121,10 +121,10 @@ class ReplySender:
         Returns the sent message ID.
         """
         text = (
-            f"\U0001f4dd Summary complete \u2014 {topic_slug}\n"
-            f"{message_count} messages from {format_timestamp(range_start)} "
-            f"to {format_timestamp(range_end)}\n"
-            f"{chunk_count} chunk(s) processed"
+            f"\U0001f4dd Your summary is ready for {topic_slug}.\n"
+            f"It covers {message_count} messages from {format_timestamp(range_start)} "
+            f"to {format_timestamp(range_end)}.\n"
+            f"Processed in {chunk_count} chunk(s)."
         )
         with open(artifact_path, "rb") as f:
             doc = await self.bot.send_document(
@@ -139,7 +139,7 @@ class ReplySender:
         self, chat_id: int, reply_to_message_id: int, error_message: str
     ) -> int:
         """Send an error message reply. Returns the sent message ID."""
-        text = f"\u274c Error: {error_message}"
+        text = f"\u274c Sorry, I couldn't complete that request.\n{error_message}"
         msg = await self.bot.send_message(
             chat_id=chat_id,
             text=text,
@@ -149,7 +149,10 @@ class ReplySender:
 
     async def send_already_running_reply(self, chat_id: int, reply_to_message_id: int) -> int:
         """Send a 'summary already running' reply. Returns the sent message ID."""
-        text = "\u23f3 A summary is already running for this topic. Please wait for it to complete."
+        text = (
+            "\u23f3 I'm already working on a summary for this topic. "
+            "Please give me a moment to finish it."
+        )
         msg = await self.bot.send_message(
             chat_id=chat_id,
             text=text,
@@ -162,8 +165,8 @@ class ReplySender:
     ) -> int:
         """Send an invalid command help reply. Returns the sent message ID."""
         text = (
-            "\u26a0\ufe0f Invalid command.\n\n"
-            f"Usage: @{bot_username} summarize|export today|<N>h|<N>d|<N>m\n\n"
+            "\u26a0\ufe0f I couldn't understand that command.\n\n"
+            f"Try: @{bot_username} summarize|export today|<N>h|<N>d|<N>m\n\n"
             "Examples:\n"
             f"  @{bot_username} summarize today\n"
             f"  @{bot_username} export 2h\n"

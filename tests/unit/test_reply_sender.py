@@ -114,7 +114,7 @@ class TestReplySender:
         text = call_args.kwargs["text"]
         assert "backend-bugs" in text
         assert "184" in text
-        assert "Export complete" in text
+        assert "Your export is ready" in text
         # Verify formatted timestamps are present (not ISO format)
         assert "2026-04-14" in text
 
@@ -149,7 +149,7 @@ class TestReplySender:
         assert "backend-bugs" in text
         assert "250" in text
         assert "2 chunk" in text
-        assert "Summary complete" in text
+        assert "Your summary is ready" in text
 
     @pytest.mark.asyncio
     async def test_send_error_reply(self) -> None:
@@ -165,7 +165,7 @@ class TestReplySender:
 
         call_args = self.bot.send_message.call_args
         text = call_args.kwargs["text"]
-        assert "Error" in text
+        assert "couldn't complete" in text
         assert "OpenCode not available" in text
 
     @pytest.mark.asyncio
@@ -181,8 +181,8 @@ class TestReplySender:
 
         call_args = self.bot.send_message.call_args
         text = call_args.kwargs["text"]
-        assert "already running" in text.lower()
-        assert "wait" in text.lower()
+        assert "already working" in text.lower()
+        assert "moment" in text.lower()
 
     @pytest.mark.asyncio
     async def test_send_invalid_command_reply(self) -> None:
@@ -198,7 +198,7 @@ class TestReplySender:
 
         call_args = self.bot.send_message.call_args
         text = call_args.kwargs["text"]
-        assert "Invalid command" in text
+        assert "couldn't understand" in text
         assert "@sumbot" in text
         assert "summarize" in text
         assert "export" in text
@@ -233,5 +233,6 @@ class TestReplySender:
         # Should have human-readable format, not ISO "T" separator
         assert "2026-04-14 08:00" in text
         assert "2026-04-14 10:30" in text
+        assert "Your export is ready" in text
         # Should NOT have ISO format with "T"
         assert "T" not in text
