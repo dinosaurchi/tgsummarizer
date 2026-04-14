@@ -5,8 +5,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from app.db.repository import count_messages, list_messages
-from app.db.session import SessionLocal
+from app.db.repository import MessageRepository
+from app.db.session import async_session_factory
 from app.export.transcript_renderer import TranscriptLine, render_markdown
 from app.time_window import parse_time_window, resolve_window_start
 
@@ -19,35 +19,41 @@ class QueryArgs:
     timezone_name: str
 
 
-def run_count(args: QueryArgs) -> int:
+async def run_count(args: QueryArgs) -> int:
     now = datetime.now(UTC)
     window = parse_time_window(args.window)
     start_at = resolve_window_start(now=now, timezone=ZoneInfo(args.timezone_name), spec=window)
-    with SessionLocal() as session:
-        return count_messages(
-            session=session,
+    repo = MessageRepository()
+    async with async_session_factory() as session:
+        return await repo.count_messages_in_range(
+            db=session,
             chat_id=args.chat_id,
-            start_at=start_at,
             thread_id=args.thread_id,
+            range_start=start_at,
+            range_end=None,
         )
 
 
-def run_export(args: QueryArgs, output_path: Path) -> Path:
+async def run_export(args: QueryArgs, output_path: Path) -> Path:
     now = datetime.now(UTC)
     window = parse_time_window(args.window)
     start_at = resolve_window_start(now=now, timezone=ZoneInfo(args.timezone_name), spec=window)
-    with SessionLocal() as session:
-        messages = list_messages(
-            session=session,
+    repo = MessageRepository()
+    async with async_session_factory() as session:
+        messages = await repo.get_messages_in_range(
+            db=session,
             chat_id=args.chat_id,
-            start_at=start_at,
             thread_id=args.thread_id,
+            range_start=start_at,
+            range_end=None,
+            offset=None,
+            limit=None,
         )
     lines = [
         TranscriptLine(
             timestamp=item.telegram_created_at,
-            display_name=item.display_name,
-            text_content=item.text_content,
+            display_name=item.from_display_name,
+            text_content=item.text_content or "",
         )
         for item in messages
     ]

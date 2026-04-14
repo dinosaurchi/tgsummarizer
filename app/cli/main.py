@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 from pathlib import Path
 
 from app.cli.messages import QueryArgs, run_count, run_export
@@ -35,10 +36,11 @@ def main() -> int:
         timezone_name=settings.timezone,
     )
     if args.command == "count":
-        print(run_count(query))
+        result = asyncio.run(run_count(query))
+        print(result)
         return 0
     if args.command == "export":
-        path = run_export(query, Path(args.output))
+        path = asyncio.run(run_export(query, Path(args.output)))
         print(path)
         return 0
     raise ValueError(f"Unsupported command: {args.command}")

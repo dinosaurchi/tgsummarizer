@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import sys
 from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
 
 import uvicorn
 from fastapi import FastAPI
@@ -17,12 +18,17 @@ from app.config import get_settings
 from app.logging import configure_logging
 from app.runtime_state import RuntimeState
 
+if TYPE_CHECKING:
+    from app.telegram.bot_runner import BotRunner
+
 logger = logging.getLogger(__name__)
 
 # Load settings and configure logging
 settings = get_settings()
 configure_logging(settings.log_level)
 runtime_state = RuntimeState()
+
+_bot_runner: BotRunner | None = None
 
 
 def print_startup_banner() -> None:
@@ -48,10 +54,43 @@ def print_startup_banner() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Application lifespan handler."""
+    """Application lifespan handler — starts and stops the Telegram bot."""
+    global _bot_runner
+
     logger.info("Starting Telegram Topic Summary Bot...")
     print_startup_banner()
+
+    # Wire up services and start the Telegram bot
+    from app.db.repository import MessageRepository
+    from app.db.session import async_session_factory
+    from app.ingestion.edit_archive_service import EditArchiveService
+    from app.ingestion.ingest_service import IngestService
+    from app.telegram.bot_runner import BotRunner
+    from app.telegram.update_router import UpdateRouter
+
+    repository = MessageRepository()
+    edit_archive_service = EditArchiveService(repository=repository)
+    ingest_service = IngestService(
+        session_factory=async_session_factory,
+        runtime_state=runtime_state,
+        edit_archive_service=edit_archive_service,
+        repository=repository,
+    )
+    update_router = UpdateRouter(ingest_service, runtime_state)
+    _bot_runner = BotRunner(settings, update_router)
+
+    try:
+        await _bot_runner.start()
+        logger.info("Telegram bot started successfully")
+    except Exception:
+        logger.warning("Telegram bot failed to start (continuing without bot)", exc_info=True)
+        _bot_runner = None
+
     yield
+
+    # Graceful shutdown
+    if _bot_runner is not None:
+        await _bot_runner.stop()
     logger.info("Shutting down...")
 
 
@@ -71,7 +110,7 @@ app.include_router(checks_router)
 
 
 def main() -> None:
-    """Main entry point - start the FastAPI server."""
+    """Main entry point — start the FastAPI server (with bot via lifespan)."""
     uvicorn.run(
         "app.main:app",
         host=settings.api_host,

@@ -1,26 +1,45 @@
+"""Async database session management for the Telegram Topic Summary Bot."""
+
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import AsyncGenerator
 
-from sqlalchemy import create_engine, text
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import get_settings
+from app.db.base import Base
 
 settings = get_settings()
-engine = create_engine(settings.database_url, future=True, pool_pre_ping=True)
-SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False, class_=Session)
+
+engine = create_async_engine(
+    settings.database_url,
+    echo=False,
+    pool_pre_ping=True,
+    pool_size=5,
+    max_overflow=10,
+)
+
+async_session_factory = async_sessionmaker(
+    bind=engine,
+    class_=AsyncSession,
+    expire_on_commit=False,
+    autocommit=False,
+    autoflush=False,
+)
 
 
-def get_db() -> Session:
-    db = SessionLocal()
-    try:
-        return db
-    finally:
-        db.close()
+async def get_session() -> AsyncGenerator[AsyncSession, None]:
+    """FastAPI dependency that yields an async database session."""
+    async with async_session_factory() as session:
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
 
 
-def check_database_connectivity(session_factory: Callable[[], Session]) -> bool:
-    with session_factory() as session:
-        session.execute(text("SELECT 1"))
-    return True
+async def init_db() -> None:
+    """Create all database tables (for development/testing)."""
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)

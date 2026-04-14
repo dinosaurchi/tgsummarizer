@@ -1,4 +1,4 @@
-"""Initial baseline schema."""
+"""Initial migration — create all 4 tables with required indexes."""
 
 import sqlalchemy as sa
 from alembic import op
@@ -10,91 +10,124 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # ── telegram_messages ──────────────────────────────────────────────
     op.create_table(
         "telegram_messages",
         sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
         sa.Column("chat_id", sa.BigInteger(), nullable=False),
+        sa.Column("chat_title", sa.String(length=255), nullable=True),
         sa.Column("message_id", sa.BigInteger(), nullable=False),
         sa.Column("message_thread_id", sa.BigInteger(), nullable=True),
-        sa.Column("user_id", sa.BigInteger(), nullable=True),
-        sa.Column("username", sa.String(length=255), nullable=True),
-        sa.Column("display_name", sa.String(length=255), nullable=False, server_default=""),
-        sa.Column("text_content", sa.Text(), nullable=False, server_default=""),
-        sa.Column("raw_json", sa.Text(), nullable=False, server_default="{}"),
-        sa.Column("telegram_created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("edited_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
-        sa.UniqueConstraint("chat_id", "message_id", name="uq_chat_message"),
+        sa.Column("thread_title", sa.String(length=255), nullable=True),
+        sa.Column("from_user_id", sa.BigInteger(), nullable=True),
+        sa.Column("from_username", sa.String(length=255), nullable=True),
+        sa.Column("from_display_name", sa.String(length=255), nullable=False),
+        sa.Column("text_content", sa.Text(), nullable=True),
+        sa.Column("has_media", sa.Boolean(), nullable=False, server_default="false"),
+        sa.Column("media_kind", sa.String(length=50), nullable=True),
+        sa.Column("media_filename", sa.String(length=255), nullable=True),
+        sa.Column(
+            "telegram_created_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+        ),
+        sa.Column("telegram_edited_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("is_deleted", sa.Boolean(), nullable=False, server_default="false"),
+        sa.Column("raw_json", sa.JSON(), nullable=True),
+        sa.UniqueConstraint("chat_id", "message_id", name="uq_telegram_messages_chat_message"),
     )
     op.create_index("ix_telegram_messages_chat_id", "telegram_messages", ["chat_id"])
-    op.create_index("ix_telegram_messages_message_id", "telegram_messages", ["message_id"])
     op.create_index(
-        "ix_telegram_messages_message_thread_id", "telegram_messages", ["message_thread_id"]
-    )
-    op.create_index(
-        "ix_telegram_messages_telegram_created_at", "telegram_messages", ["telegram_created_at"]
+        "ix_telegram_messages_chat_thread_created",
+        "telegram_messages",
+        ["chat_id", "message_thread_id", "telegram_created_at"],
     )
 
+    # ── telegram_message_versions ──────────────────────────────────────
     op.create_table(
-        "telegram_message_archives",
+        "telegram_message_versions",
         sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
-        sa.Column("message_row_id", sa.Integer(), nullable=False),
         sa.Column("chat_id", sa.BigInteger(), nullable=False),
         sa.Column("message_id", sa.BigInteger(), nullable=False),
-        sa.Column("archived_text_content", sa.Text(), nullable=False, server_default=""),
-        sa.Column("archived_raw_json", sa.Text(), nullable=False, server_default="{}"),
-        sa.Column("archived_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("version_no", sa.Integer(), nullable=False),
+        sa.Column("message_thread_id", sa.BigInteger(), nullable=True),
+        sa.Column("text_content", sa.Text(), nullable=True),
+        sa.Column("raw_json", sa.JSON(), nullable=True),
+        sa.Column(
+            "archived_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+        ),
+        sa.Column("source_event_type", sa.String(length=20), nullable=False),
     )
     op.create_index(
-        "ix_telegram_message_archives_message_row_id",
-        "telegram_message_archives",
-        ["message_row_id"],
-    )
-    op.create_index(
-        "ix_telegram_message_archives_chat_id", "telegram_message_archives", ["chat_id"]
-    )
-    op.create_index(
-        "ix_telegram_message_archives_message_id",
-        "telegram_message_archives",
-        ["message_id"],
+        "ix_telegram_message_versions_chat_message",
+        "telegram_message_versions",
+        ["chat_id", "message_id"],
     )
 
+    # ── artifact_runs ──────────────────────────────────────────────────
     op.create_table(
-        "bot_runs",
+        "artifact_runs",
         sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
-        sa.Column("action", sa.String(length=32), nullable=False),
+        sa.Column("run_type", sa.String(length=20), nullable=False),
+        sa.Column("status", sa.String(length=20), nullable=False, server_default="queued"),
         sa.Column("chat_id", sa.BigInteger(), nullable=False),
         sa.Column("message_thread_id", sa.BigInteger(), nullable=True),
         sa.Column("requested_by_user_id", sa.BigInteger(), nullable=True),
-        sa.Column("requested_window", sa.String(length=64), nullable=False, server_default=""),
-        sa.Column("status", sa.String(length=32), nullable=False),
-        sa.Column("output_file_path", sa.String(length=1024), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("trigger_message_id", sa.BigInteger(), nullable=True),
+        sa.Column("reply_message_id", sa.BigInteger(), nullable=True),
+        sa.Column("range_start", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("range_end", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("timezone_name", sa.String(length=50), nullable=True),
+        sa.Column("topic_slug", sa.String(length=255), nullable=True),
+        sa.Column("artifact_path", sa.String(length=512), nullable=True),
+        sa.Column("error_message", sa.Text(), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+        ),
+        sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
     )
-    op.create_index("ix_bot_runs_action", "bot_runs", ["action"])
-    op.create_index("ix_bot_runs_chat_id", "bot_runs", ["chat_id"])
-    op.create_index("ix_bot_runs_message_thread_id", "bot_runs", ["message_thread_id"])
-    op.create_index("ix_bot_runs_status", "bot_runs", ["status"])
+
+    # ── summary_chunks ─────────────────────────────────────────────────
+    op.create_table(
+        "summary_chunks",
+        sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+        sa.Column(
+            "artifact_run_id",
+            sa.Integer(),
+            sa.ForeignKey("artifact_runs.id"),
+            nullable=False,
+        ),
+        sa.Column("chunk_index", sa.Integer(), nullable=False),
+        sa.Column("message_count", sa.Integer(), nullable=False),
+        sa.Column("range_start", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("range_end", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("input_path", sa.String(length=512), nullable=True),
+        sa.Column("output_path", sa.String(length=512), nullable=True),
+        sa.Column("status", sa.String(length=20), nullable=False, server_default="queued"),
+        sa.Column("error_message", sa.Text(), nullable=True),
+    )
 
 
 def downgrade() -> None:
-    op.drop_index("ix_bot_runs_status", table_name="bot_runs")
-    op.drop_index("ix_bot_runs_message_thread_id", table_name="bot_runs")
-    op.drop_index("ix_bot_runs_chat_id", table_name="bot_runs")
-    op.drop_index("ix_bot_runs_action", table_name="bot_runs")
-    op.drop_table("bot_runs")
-
-    op.drop_index("ix_telegram_message_archives_message_id", table_name="telegram_message_archives")
-    op.drop_index("ix_telegram_message_archives_chat_id", table_name="telegram_message_archives")
+    op.drop_table("summary_chunks")
+    op.drop_table("artifact_runs")
     op.drop_index(
-        "ix_telegram_message_archives_message_row_id", table_name="telegram_message_archives"
+        "ix_telegram_message_versions_chat_message",
+        table_name="telegram_message_versions",
     )
-    op.drop_table("telegram_message_archives")
-
-    op.drop_index("ix_telegram_messages_telegram_created_at", table_name="telegram_messages")
-    op.drop_index("ix_telegram_messages_message_thread_id", table_name="telegram_messages")
-    op.drop_index("ix_telegram_messages_message_id", table_name="telegram_messages")
+    op.drop_table("telegram_message_versions")
+    op.drop_index(
+        "ix_telegram_messages_chat_thread_created",
+        table_name="telegram_messages",
+    )
     op.drop_index("ix_telegram_messages_chat_id", table_name="telegram_messages")
     op.drop_table("telegram_messages")
