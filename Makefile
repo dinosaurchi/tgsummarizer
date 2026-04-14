@@ -1,47 +1,36 @@
-PYTHON ?= python3
-APP_SERVICE ?= app
 COMPOSE ?= docker compose
 
-.PHONY: install lint format test build up down logs ps shell check-credentials db-upgrade clean
-
-install:
-	$(PYTHON) -m pip install -e .[dev]
+.PHONY: lint build test up down logs shell check-credentials check-opencode db-upgrade format
 
 lint:
-	$(PYTHON) -m ruff check .
-	$(PYTHON) -m ruff format --check .
-	$(PYTHON) -m mypy app tests
+	uv run ruff check .
 
 format:
-	$(PYTHON) -m ruff format .
-	$(PYTHON) -m ruff check --fix .
-
-test:
-	$(PYTHON) -m pytest -q
+	uv run ruff format --check .
 
 build:
 	$(COMPOSE) build
 
+test:
+	uv run pytest tests/ -v
+
 up:
-	$(COMPOSE) up -d --build
+	$(COMPOSE) up --build -d
 
 down:
-	$(COMPOSE) down --remove-orphans
+	$(COMPOSE) down
 
 logs:
-	$(COMPOSE) logs -f $(APP_SERVICE)
-
-ps:
-	$(COMPOSE) ps
+	$(COMPOSE) logs -f bot
 
 shell:
-	$(COMPOSE) exec $(APP_SERVICE) bash
+	$(COMPOSE) exec bot bash
 
 check-credentials:
-	$(COMPOSE) run --rm $(APP_SERVICE) python -m app.scripts.check_credentials
+	set -a; . ./.env; set +a; uv run python -m app.scripts.check_credentials
+
+check-opencode:
+	$(COMPOSE) exec bot python -c "import asyncio; from app.opencode.preflight import opencode_preflight; from app.config import settings; result = asyncio.run(opencode_preflight(settings)); print(result); exit(0 if result.ok else 1)"
 
 db-upgrade:
-	$(COMPOSE) run --rm $(APP_SERVICE) alembic upgrade head
-
-clean:
-	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov build dist *.egg-info
+	$(COMPOSE) exec bot alembic upgrade head

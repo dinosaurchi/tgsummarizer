@@ -1,87 +1,78 @@
+"""Telegram Topic Summary Bot configuration."""
+
 from __future__ import annotations
 
 from functools import lru_cache
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    """Application settings loaded from environment variables."""
 
-    app_env: str = Field(default="dev", alias="APP_ENV")
-    log_level: str = Field(default="INFO", alias="LOG_LEVEL")
-    api_host: str = Field(default="0.0.0.0", alias="API_HOST")
-    api_port: int = Field(default=8080, alias="API_PORT")
-    timezone: str = Field(default="Asia/Ho_Chi_Minh", alias="TIMEZONE")
-    artifacts_dir: str = Field(default="/app/runtime/artifacts", alias="ARTIFACTS_DIR")
+    model_config = SettingsConfigDict(env_prefix="", case_sensitive=False, extra="ignore")
 
-    database_url: str = Field(alias="DATABASE_URL")
-
-    telegram_bot_token: str = Field(alias="TELEGRAM_BOT_TOKEN")
-    telegram_bot_username: str = Field(default="", alias="TELEGRAM_BOT_USERNAME")
-    telegram_test_chat_id: str = Field(default="", alias="TELEGRAM_TEST_CHAT_ID")
-    telegram_api_base: str = Field(default="https://api.telegram.org", alias="TELEGRAM_API_BASE")
-
-    opencode_bin: str = Field(default="opencode", alias="OPENCODE_BIN")
-    opencode_config_dir: str = Field(default="/app/.opencode", alias="OPENCODE_CONFIG_DIR")
-    opencode_default_model: str = Field(default="", alias="OPENCODE_DEFAULT_MODEL")
-    opencode_default_agent: str = Field(default="", alias="OPENCODE_DEFAULT_AGENT")
-    opencode_workspace_dir: str = Field(
-        default="/app/runtime/opencode-workspace", alias="OPENCODE_WORKSPACE_DIR"
+    # Telegram settings
+    telegram_bot_token: str = Field(..., description="Telegram bot token (required)")
+    telegram_bot_username: str | None = Field(
+        None, description="Telegram bot username (resolved at startup via getMe)"
     )
-    opencode_timeout_seconds: int = Field(default=600, alias="OPENCODE_TIMEOUT_SECONDS")
+    telegram_test_chat_id: int | None = Field(None, description="Telegram chat ID for testing")
+    telegram_api_base: str = Field("https://api.telegram.org", description="Telegram API base URL")
 
-    @field_validator("api_port")
+    # Database settings
+    database_url: str = Field(
+        "postgresql+asyncpg://postgres:postgres@db:5432/tgsumbot",
+        description="Database connection URL",
+    )
+
+    # Timezone
+    tz: str = Field("Asia/Ho_Chi_Minh", description="Timezone")
+
+    # API settings
+    api_host: str = Field("0.0.0.0", description="API host")
+    api_port: int = Field(8080, description="API port")
+
+    # OpenCode settings
+    opencode_bin: str = Field("opencode", description="OpenCode binary path")
+    opencode_config_dir: str = Field("/app/.opencode", description="OpenCode config directory")
+    opencode_default_model: str = Field("opencode/big-pickle", description="OpenCode default model")
+    opencode_default_agent: str | None = Field(None, description="OpenCode default agent")
+    opencode_workspace_dir: str = Field(
+        "/app/runtime/opencode-workspace", description="OpenCode workspace directory"
+    )
+
+    # Artifacts settings
+    artifacts_dir: str = Field("/app/runtime/artifacts", description="Artifacts output directory")
+
+    # Logging settings
+    log_level: str = Field("INFO", description="Logging level")
+
+    @field_validator("telegram_bot_token")
     @classmethod
-    def validate_api_port(cls, value: int) -> int:
-        if value <= 0:
-            raise ValueError("API_PORT must be > 0")
-        return value
+    def validate_bot_token(cls, v: str) -> str:
+        """Ensure TELEGRAM_BOT_TOKEN is set and not empty."""
+        if not v or not v.strip():
+            raise ValueError("TELEGRAM_BOT_TOKEN is required and cannot be empty")
+        return v.strip()
 
-    @field_validator("timezone")
-    @classmethod
-    def validate_timezone(cls, value: str) -> str:
-        try:
-            ZoneInfo(value)
-        except ZoneInfoNotFoundError as exc:
-            raise ValueError(f"Unknown timezone: {value}") from exc
-        return value
+    @property
+    def api_bind(self) -> str:
+        """Return API bind address as host:port string."""
+        return f"{self.api_host}:{self.api_port}"
 
-    @field_validator("database_url", "telegram_bot_token")
-    @classmethod
-    def validate_non_empty(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("must not be empty")
-        return value.strip()
-
-    @field_validator("opencode_timeout_seconds")
-    @classmethod
-    def validate_timeout(cls, value: int) -> int:
-        if value <= 0:
-            raise ValueError("OPENCODE_TIMEOUT_SECONDS must be > 0")
-        return value
-
-    def timezone_info(self) -> ZoneInfo:
-        return ZoneInfo(self.timezone)
-
-    def validate_opencode_required(self) -> None:
-        missing: list[str] = []
-        for env_name, value in [
-            ("OPENCODE_BIN", self.opencode_bin),
-            ("OPENCODE_DEFAULT_MODEL", self.opencode_default_model),
-            ("OPENCODE_DEFAULT_AGENT", self.opencode_default_agent),
-            ("OPENCODE_WORKSPACE_DIR", self.opencode_workspace_dir),
-        ]:
-            if not value.strip():
-                missing.append(env_name)
-        if missing:
-            raise RuntimeError(
-                "Required OpenCode configuration is missing or invalid: " + ", ".join(missing)
-            )
+    # Backward compatibility alias
+    @property
+    def timezone(self) -> str:
+        """Alias for tz for backward compatibility."""
+        return self.tz
 
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
+    """Load and validate settings from environment (cached)."""
     return Settings()
+
+
+__all__ = ["Settings", "get_settings"]

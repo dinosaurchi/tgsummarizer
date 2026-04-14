@@ -47,6 +47,8 @@ Rules:
 7. The bot replies with:
    - a short confirmation text
    - the generated `.md` file as an attachment
+8. `today` means midnight of the current day (in the configured timezone) through the moment the command is received. It does **not** mean end-of-day.
+9. The command parser must detect the bot by its **actual username** resolved at startup via `getMe`, not a hardcoded string. The bot username is loaded into config once and injected into the parser.
 
 ### Safety / control decisions
 
@@ -99,20 +101,31 @@ Provide these before implementation to avoid blocking later passes:
 
 ### OpenCode prerequisites (needed before OpenCode passes, not necessarily before Pass 1)
 
-1. Working OpenCode auth/config available inside the container.
-2. Default model to use for summarization.
+1. Working OpenCode installation available inside the container.
+2. Model to use for summarization — see pinned list below; no provider credentials required.
 3. Default OpenCode agent name.
-4. Provider credentials/config mounted into the bot container in a gitignored path.
+4. No external provider credentials are needed when using the approved model list.
 
 Suggested envs:
 
 - `OPENCODE_BIN=opencode`
 - `OPENCODE_CONFIG_DIR=/app/.opencode`
-- `OPENCODE_DEFAULT_MODEL=<fill me>`
+- `OPENCODE_DEFAULT_MODEL=opencode/big-pickle`
 - `OPENCODE_DEFAULT_AGENT=<fill me>`
 - `OPENCODE_WORKSPACE_DIR=/app/runtime/opencode-workspace`
 
-Do **not** hardcode secrets into the repo.
+**Approved models (no credentials required):**
+
+```
+opencode/big-pickle
+opencode/gpt-5-nano
+opencode/minimax-m2.5-free
+opencode/nemotron-3-super-free
+```
+
+Default to `opencode/big-pickle`. The model is configurable via `OPENCODE_DEFAULT_MODEL` so it can be swapped without a code change.
+
+Do **not** hardcode the model name in source code. Do **not** add provider credential config for these models — they require none.
 
 ---
 
@@ -249,6 +262,9 @@ telegram-topic-summary-bot/
 - `pytest`
 - `ruff`
 
+**Packaging tool: `uv` with `pyproject.toml`.**
+Use `uv` for dependency management and virtual environment handling. Do not use bare `pip` + `requirements.txt`. Lock dependencies with `uv lock`.
+
 Keep the runtime simple. No Celery/Redis for v1.
 
 ---
@@ -266,7 +282,7 @@ Fields should include at least:
 - `chat_title`
 - `message_id`
 - `message_thread_id` nullable
-- `thread_title` nullable if available / derivable later
+- `thread_title` nullable — populated if Telegram provides it in the update; otherwise left null and the export/slug layer falls back to `thread-{message_thread_id}`
 - `from_user_id` nullable
 - `from_username` nullable
 - `from_display_name`
@@ -309,11 +325,12 @@ Fields should include at least:
 - `message_thread_id` nullable
 - `requested_by_user_id`
 - `trigger_message_id`
+- `reply_message_id` nullable — Telegram message ID of the bot's reply, stored after sending so it can be referenced or updated later
 - `range_start`
 - `range_end`
 - `timezone_name`
 - `topic_slug`
-- `artifact_path`
+- `artifact_path` — absolute path inside the container, e.g. `/app/runtime/artifacts/<filename>`
 - `error_message` nullable
 - `created_at`
 - `updated_at`
@@ -526,8 +543,10 @@ Mirror the good practices from the reference repo:
 Use local `opencode` execution from the bot container, for example via a wrapper like:
 
 ```text
-opencode run --format json --model <model> --agent <agent> --dir <workspace> <prompt>
+opencode run --format json --model opencode/big-pickle --agent <agent> --dir <workspace> <prompt>
 ```
+
+The model value comes from `OPENCODE_DEFAULT_MODEL`; do not hardcode it. Use one of the approved no-credentials models listed in the prerequisites section.
 
 Do not let arbitrary user text become arbitrary instructions; only the exported transcript content should be passed into the controlled summarization workflow.
 
@@ -606,6 +625,14 @@ Recommended:
 - map debug API port to localhost only
 - set `TZ=Asia/Ho_Chi_Minh` by default in `.env.example`
 
+### Artifact storage path
+
+All generated files (exports and summaries) are written to `/app/runtime/artifacts/` inside the bot container. This directory is mounted from the host (e.g. `./runtime/artifacts:/app/runtime/artifacts`) so artifacts survive container restarts. The path is the single source of truth used by the export service, summary orchestrator, reply sender, and `artifact_path` in `artifact_runs`.
+
+### `tgsumctl` runtime context
+
+`tgsumctl` is a read-only CLI that runs **inside the bot container** as a Python entry point (e.g. via `pyproject.toml` `[project.scripts]`). It connects to Postgres using the same DB env vars as the bot (`DATABASE_URL` or equivalent). OpenCode invokes it as a subprocess from within the bot container — no separate container or network hop is needed. The CLI must never write to the database.
+
 Example high-level compose behavior:
 
 - `db` starts first and becomes healthy
@@ -644,6 +671,7 @@ Recommended extra targets:
 - `make logs`
 - `make shell`
 - `make check-opencode`
+- `make db-upgrade` — run Alembic migrations against the running DB (required for redeploy workflows)
 
 ---
 
@@ -967,8 +995,33 @@ The implementation is complete only when all of the following are true:
 8. OpenCode retrieval is driven through the read-only CLI / export contract, not arbitrary freeform DB prompting.
 9. The debug API exposes `/healthz`, `/readyz`, `/state`, `/checks/telegram`, and `/checks/opencode`.
 10. `make check-credentials` validates the Telegram bot credentials and polling readiness.
-11. `make lint`, `make build`, `make test`, and `make up` all work.
+11. `make lint`, `make build`, `make test`, `make up`, and `make db-upgrade` all work.
 12. The deployed stack passes debug API QA and a real Telegram smoke test.
+
+---
+
+## Implementation-time decisions
+
+These items do not need to be pre-specified in the handoff but must be resolved during the named pass.
+
+### Pass 2 — `is_deleted` handling
+
+Telegram sends `message` delete events only if the bot has admin rights. For v1, handling deletes is **deferred to a future pass**. Add `is_deleted` to the schema but do not implement the delete event handler yet. It is not a non-goal — it is explicitly deferred. Note this with a `# TODO(pass-2-followup)` comment in the ingestion service.
+
+### Pass 3 — Concurrency guard for `summarize`
+
+If two users trigger `@sumbot summarize today` simultaneously in the same topic, both invocations will start OpenCode. Add a simple in-memory per-`(chat_id, thread_id)` lock (e.g. a `set` of active run keys) to reject a second request while one is already running. Reply with a short "already running" message to the second requester. No distributed locking is needed for v1.
+
+### Pass 5 — Validate `opencode run` flag contract
+
+Before implementing `runner.py`, run `opencode --help` inside the container to confirm the actual flag names and output format. The invocation shape in this doc (`--format json`, `--model`, `--agent`, `--dir`) is a best-effort spec — adapt to the real CLI surface and update `runner.py` and `result_parser.py` accordingly. Document the confirmed flags in a comment at the top of `runner.py`.
+
+### Pass 1 — DB query indexes
+
+Add the following indexes in the initial Alembic migration (not in a follow-up):
+
+- `ix_telegram_messages_chat_thread_created` on `(chat_id, message_thread_id, telegram_created_at)` — primary query path for every count/export
+- `ix_telegram_message_versions_chat_message` on `(chat_id, message_id)`
 
 ---
 
