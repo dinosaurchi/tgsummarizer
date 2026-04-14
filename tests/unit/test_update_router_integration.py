@@ -106,6 +106,10 @@ def _make_mock_summary_orchestrator(tmp_path, run_id=1):
 def _make_mock_reply_sender():
     """Create a mock ReplySender."""
     sender = MagicMock()
+    typing_indicator = MagicMock()
+    typing_indicator.stop = AsyncMock()
+    sender.acknowledge_message = AsyncMock()
+    sender.start_typing_indicator = AsyncMock(return_value=typing_indicator)
     sender.send_text_reply = AsyncMock(return_value=100)
     sender.send_export_reply = AsyncMock(return_value=101)
     sender.send_summary_reply = AsyncMock(return_value=102)
@@ -169,6 +173,16 @@ class TestExportFlow:
 
         # Export reply should be sent
         router.reply_sender.send_export_reply.assert_awaited_once()
+        router.reply_sender.acknowledge_message.assert_awaited_once_with(
+            chat_id=-1001,
+            message_id=42,
+        )
+        router.reply_sender.start_typing_indicator.assert_awaited_once_with(
+            chat_id=-1001,
+            message_thread_id=None,
+        )
+        indicator = router.reply_sender.start_typing_indicator.return_value
+        indicator.stop.assert_awaited_once()
 
         # Runtime state should be updated
         assert router.runtime_state.latest_export_success_timestamp is not None
@@ -184,6 +198,10 @@ class TestExportFlow:
         update = _make_mock_update("@testbot export 2h")
         await router.handle_update(update, MagicMock())
 
+        router.reply_sender.acknowledge_message.assert_awaited_once_with(
+            chat_id=-1001,
+            message_id=42,
+        )
         router.reply_sender.send_error_reply.assert_awaited_once()
         call_args = router.reply_sender.send_error_reply.call_args
         assert "DB connection failed" in call_args.kwargs["error_message"]
@@ -209,6 +227,16 @@ class TestSummarizeFlow:
 
         # Summary reply should be sent
         router.reply_sender.send_summary_reply.assert_awaited_once()
+        router.reply_sender.acknowledge_message.assert_awaited_once_with(
+            chat_id=-1001,
+            message_id=42,
+        )
+        router.reply_sender.start_typing_indicator.assert_awaited_once_with(
+            chat_id=-1001,
+            message_thread_id=None,
+        )
+        indicator = router.reply_sender.start_typing_indicator.return_value
+        indicator.stop.assert_awaited_once()
 
         # Runtime state should be updated
         assert router.runtime_state.latest_summary_request_timestamp is not None
@@ -233,12 +261,19 @@ class TestSummarizeFlow:
         update = _make_mock_update("@testbot summarize today")
         await router.handle_update(update, MagicMock())
 
+        router.reply_sender.acknowledge_message.assert_awaited_once_with(
+            chat_id=-1001,
+            message_id=42,
+        )
         router.reply_sender.send_error_reply.assert_awaited_once()
         call_args = router.reply_sender.send_error_reply.call_args
         assert "No messages found" in call_args.kwargs["error_message"]
 
         # Lock should be released even on error
         assert not run_lock._active
+
+        indicator = router.reply_sender.start_typing_indicator.return_value
+        indicator.stop.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_concurrency_guard_rejects_second_summarize(self, tmp_path) -> None:
@@ -279,6 +314,15 @@ class TestSummarizeFlow:
 
         # The second request should have received an "already running" reply
         router.reply_sender.send_already_running_reply.assert_awaited_once()
+        router.reply_sender.acknowledge_message.assert_any_await(
+            chat_id=-1001,
+            message_id=42,
+        )
+        assert router.reply_sender.acknowledge_message.await_count == 2
+        router.reply_sender.start_typing_indicator.assert_awaited_once_with(
+            chat_id=-1001,
+            message_thread_id=None,
+        )
 
         # Let the first one complete
         continue_event.set()
@@ -293,6 +337,10 @@ class TestInvalidCommand:
         update = _make_mock_update("@testbot badcommand today")
         await router.handle_update(update, MagicMock())
 
+        router.reply_sender.acknowledge_message.assert_awaited_once_with(
+            chat_id=-1001,
+            message_id=42,
+        )
         router.reply_sender.send_invalid_command_reply.assert_awaited_once()
         call_args = router.reply_sender.send_invalid_command_reply.call_args
         assert call_args.kwargs["bot_username"] == "testbot"

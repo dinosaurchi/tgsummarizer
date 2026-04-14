@@ -20,9 +20,14 @@ if TYPE_CHECKING:
     from app.export.export_service import ExportService
     from app.runtime_state import RunLock
     from app.summary.orchestration import SummaryOrchestrator
-    from app.telegram.reply_sender import ReplySender
+    from app.telegram.reply_sender import ReplySender, _TypingIndicator
 
 logger = logging.getLogger(__name__)
+
+
+def _message_thread_id(message: dict) -> int | None:
+    """Extract message thread id if present."""
+    return message.get("message_thread_id")
 
 
 class UpdateRouter:
@@ -103,6 +108,10 @@ class UpdateRouter:
             parsed = parse_command(text, self.bot_username)
         except ParseError:
             try:
+                await self.reply_sender.acknowledge_message(
+                    chat_id=message["chat"]["id"],
+                    message_id=message["message_id"],
+                )
                 await self.reply_sender.send_invalid_command_reply(
                     chat_id=message["chat"]["id"],
                     reply_to_message_id=message["message_id"],
@@ -114,6 +123,11 @@ class UpdateRouter:
 
         if parsed is None:
             return  # not a command for this bot
+
+        await self.reply_sender.acknowledge_message(
+            chat_id=message["chat"]["id"],
+            message_id=message["message_id"],
+        )
 
         # Step 4: Resolve scope and time range
         scope = resolve_scope(update_dict)
@@ -137,6 +151,7 @@ class UpdateRouter:
 
         from_user = message.get("from")
         user_id = from_user.get("id") if from_user else None
+        typing_indicator: _TypingIndicator | None = None
 
         logger.info(
             "run_type=export chat_id=%s thread_id=%s topic=%s "
@@ -150,6 +165,10 @@ class UpdateRouter:
         t0 = time.monotonic()
 
         try:
+            typing_indicator = await self.reply_sender.start_typing_indicator(
+                chat_id=scope.chat_id,
+                message_thread_id=_message_thread_id(message),
+            )
             artifact_path, message_count = await self.export_service.run_export(
                 chat_id=scope.chat_id,
                 thread_id=scope.thread_id,
@@ -206,10 +225,14 @@ class UpdateRouter:
                 )
             except Exception:
                 logger.exception("Error sending export failure reply")
+        finally:
+            if typing_indicator is not None:
+                await typing_indicator.stop()
 
     async def _handle_summarize(self, message: dict, scope, resolved_range) -> None:
         """Handle a summarize command using the SummaryOrchestrator."""
         assert self.reply_sender is not None
+        typing_indicator: _TypingIndicator | None = None
 
         # Check concurrency lock
         if self.run_lock is not None and not self.run_lock.acquire(scope.chat_id, scope.thread_id):
@@ -249,6 +272,10 @@ class UpdateRouter:
         t0 = time.monotonic()
 
         try:
+            typing_indicator = await self.reply_sender.start_typing_indicator(
+                chat_id=scope.chat_id,
+                message_thread_id=_message_thread_id(message),
+            )
             result = await self.summary_orchestrator.run_summary(
                 chat_id=scope.chat_id,
                 thread_id=scope.thread_id,
@@ -310,5 +337,7 @@ class UpdateRouter:
             except Exception:
                 logger.exception("Error sending summary failure reply")
         finally:
+            if typing_indicator is not None:
+                await typing_indicator.stop()
             if self.run_lock is not None:
                 self.run_lock.release(scope.chat_id, scope.thread_id)

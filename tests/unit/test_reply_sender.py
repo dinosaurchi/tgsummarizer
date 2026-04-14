@@ -15,6 +15,8 @@ def _make_mock_bot():
     bot = MagicMock()
     bot.send_message = AsyncMock()
     bot.send_document = AsyncMock()
+    bot.send_chat_action = AsyncMock()
+    bot.set_message_reaction = AsyncMock(return_value=True)
     return bot
 
 
@@ -56,6 +58,29 @@ class TestReplySender:
             chat_id=-1001,
             text="Hello",
             reply_to_message_id=42,
+        )
+
+    @pytest.mark.asyncio
+    async def test_acknowledge_message(self) -> None:
+        await self.sender.acknowledge_message(chat_id=-1001, message_id=42)
+        self.bot.set_message_reaction.assert_awaited_once_with(
+            chat_id=-1001,
+            message_id=42,
+            reaction="👍",
+        )
+
+    @pytest.mark.asyncio
+    async def test_start_typing_indicator_sends_initial_action(self) -> None:
+        indicator = await self.sender.start_typing_indicator(
+            chat_id=-1001,
+            message_thread_id=77,
+        )
+        await indicator.stop()
+
+        self.bot.send_chat_action.assert_awaited_with(
+            chat_id=-1001,
+            action="typing",
+            message_thread_id=77,
         )
 
     @pytest.mark.asyncio
