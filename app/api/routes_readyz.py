@@ -76,7 +76,10 @@ async def readiness_check(request: Request, response: Response) -> dict[str, Any
     """Check all dependencies are reachable and healthy.
 
     Returns JSON with status of each dependency.
-    Returns 503 if not all checks pass.
+    Returns 503 only if essential services (database, telegram) are down.
+    OpenCode and polling are reported but their failure does not affect
+    overall readiness, since export must continue to work even if
+    OpenCode is unavailable.
     """
     settings = get_settings(request)
     runtime_state = get_runtime_state(request)
@@ -88,8 +91,10 @@ async def readiness_check(request: Request, response: Response) -> dict[str, Any
         "opencode": await _check_opencode(settings),
     }
 
-    all_ok = all(c["ok"] for c in checks.values())
-    if not all_ok:
+    # Only database and telegram are essential; opencode and polling are
+    # informational — their failure must NOT make the service unhealthy.
+    essential_ok = checks["database"]["ok"] and checks["telegram"]["ok"]
+    if not essential_ok:
         response.status_code = 503
 
-    return {"ok": all_ok, "checks": checks}
+    return {"ok": essential_ok, "checks": checks}

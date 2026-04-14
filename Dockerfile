@@ -9,7 +9,7 @@ WORKDIR /app
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
 # Copy dependency files
-COPY pyproject.toml uv.lock ./
+COPY pyproject.toml uv.lock README.md ./
 
 # Install dependencies
 RUN uv sync --frozen --no-dev
@@ -17,6 +17,7 @@ RUN uv sync --frozen --no-dev
 # Copy application code
 COPY app ./app
 COPY tests ./tests
+COPY alembic.ini ./alembic.ini
 
 # Create runtime directories
 RUN mkdir -p /app/runtime/artifacts /app/runtime/opencode-workspace
