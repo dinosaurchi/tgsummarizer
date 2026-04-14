@@ -103,6 +103,23 @@ def parse_command(text: str, bot_username: str) -> ParsedCommand | None:
     if not text:
         return None
 
+    # Check slash command first so `/verb@bot range` is not misread as
+    # a mention-style command with only the trailing range text.
+    slash_match = re.match(r"^/\s*([^\s@]+)(?:@([A-Za-z0-9_]+))?\s+(.+)$", text.strip())
+    if slash_match:
+        verb_str = slash_match.group(1)
+        command_bot_username = slash_match.group(2)
+        range_str = slash_match.group(3).strip()
+        if command_bot_username and command_bot_username.lower() != bot_username.lower():
+            return None
+        # Reject extra text after the range
+        parts = range_str.split()
+        if len(parts) > 2:
+            raise ParseError(build_help_text(bot_username))
+        verb = _parse_verb(verb_str)
+        time_range = _parse_range(range_str)
+        return ParsedCommand(verb=verb, time_range=time_range, original_text=text)
+
     # Check for bot mention anywhere in text (case-insensitive)
     mention_pattern = re.compile(rf"@{re.escape(bot_username)}\b", re.IGNORECASE)
     mention_match = mention_pattern.search(text)
@@ -111,18 +128,6 @@ def parse_command(text: str, bot_username: str) -> ParsedCommand | None:
         # Get the text after the mention
         after_mention = text[mention_match.end() :].strip()
     else:
-        # Check for slash command format: /verb range
-        slash_match = re.match(r"^/\s*(\S+)\s+(.+)$", text.strip())
-        if slash_match:
-            verb_str = slash_match.group(1)
-            range_str = slash_match.group(2).strip()
-            # Reject extra text after the range
-            parts = range_str.split()
-            if len(parts) > 2:
-                raise ParseError(build_help_text(bot_username))
-            verb = _parse_verb(verb_str)
-            time_range = _parse_range(range_str)
-            return ParsedCommand(verb=verb, time_range=time_range, original_text=text)
         return None
 
     # Parse after mention: verb range (no extra text)

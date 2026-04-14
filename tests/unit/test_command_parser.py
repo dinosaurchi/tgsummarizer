@@ -166,6 +166,23 @@ class TestSlashCommand:
         assert parsed.verb == CommandVerb.SUMMARIZE
         assert parsed.time_range.range_type == "today"
 
+    def test_slash_summarize_with_bot_username(self) -> None:
+        parsed = parse_command("/summarize@sumbot today", "sumbot")
+        assert parsed is not None
+        assert parsed.verb == CommandVerb.SUMMARIZE
+        assert parsed.time_range.range_type == "today"
+
+    def test_slash_export_with_bot_username(self) -> None:
+        parsed = parse_command("/export@sumbot 2h", "sumbot")
+        assert parsed is not None
+        assert parsed.verb == CommandVerb.EXPORT
+        assert parsed.time_range.range_type == "hours"
+        assert parsed.time_range.value == 2
+
+    def test_slash_command_for_different_bot_returns_none(self) -> None:
+        parsed = parse_command("/summarize@otherbot today", "sumbot")
+        assert parsed is None
+
     def test_slash_export(self) -> None:
         parsed = parse_command("/export 2h", "sumbot")
         assert parsed is not None
