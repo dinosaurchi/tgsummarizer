@@ -92,7 +92,8 @@ class OpenCodeRunner:
             stderr_text = stderr.decode(errors="replace")
             if "FreeUsageLimitError" in stderr_text or "Rate limit exceeded" in stderr_text:
                 raise OpenCodeExecutionError(
-                    "OpenCode provider rate limit exceeded; try again later or configure a paid provider",
+                    "OpenCode provider rate limit exceeded; "
+                    "try again later or configure a paid provider",
                     return_code=proc.returncode,
                     stderr=stderr_text,
                 )
