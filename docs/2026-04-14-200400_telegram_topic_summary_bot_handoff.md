@@ -671,6 +671,7 @@ Recommended extra targets:
 - `make logs`
 - `make shell`
 - `make check-opencode`
+- `make db-upgrade` — run Alembic migrations against the running DB (required for redeploy workflows)
 
 ---
 
@@ -994,7 +995,7 @@ The implementation is complete only when all of the following are true:
 8. OpenCode retrieval is driven through the read-only CLI / export contract, not arbitrary freeform DB prompting.
 9. The debug API exposes `/healthz`, `/readyz`, `/state`, `/checks/telegram`, and `/checks/opencode`.
 10. `make check-credentials` validates the Telegram bot credentials and polling readiness.
-11. `make lint`, `make build`, `make test`, and `make up` all work.
+11. `make lint`, `make build`, `make test`, `make up`, and `make db-upgrade` all work.
 12. The deployed stack passes debug API QA and a real Telegram smoke test.
 
 ---
