@@ -10,6 +10,7 @@ import pytest
 
 from app.db.models import ArtifactRun, TelegramMessage
 from app.runtime_state import RunLock, RuntimeState
+from app.telegram.topic_title_resolver import TopicTitleResolver
 from app.telegram.update_router import UpdateRouter
 
 
@@ -398,3 +399,110 @@ class TestRuntimeStateUpdates:
 
         assert state.latest_summary_request_timestamp is not None
         assert state.latest_summary_success_timestamp is not None
+
+
+class TestTopicTitleEnrichment:
+    @pytest.mark.asyncio
+    async def test_topic_title_resolved_from_api(self, tmp_path) -> None:
+        """Test that a thread-N slug gets replaced with the real topic name."""
+        mock_orch = _make_mock_summary_orchestrator(tmp_path)
+        resolver = TopicTitleResolver()
+
+        reply_sender = _make_mock_reply_sender()
+        topic_mock = MagicMock()
+        topic_mock.name = "Backend Bugs"
+        reply_sender.bot.get_forum_topic_info = AsyncMock(return_value=topic_mock)
+
+        router = _make_router(summary_orchestrator=mock_orch)
+        router.reply_sender = reply_sender
+        router.topic_title_resolver = resolver
+
+        update = MagicMock()
+        update.update_id = 1
+        update.to_dict.return_value = {
+            "update_id": 1,
+            "message": {
+                "message_id": 42,
+                "chat": {"id": -1001, "title": "Test Group"},
+                "from": {"id": 999, "username": "alice", "first_name": "Alice"},
+                "date": 1744636800,
+                "text": "@testbot summarize today",
+                "message_thread_id": 7,
+            },
+        }
+
+        await router.handle_update(update, MagicMock())
+
+        mock_orch.run_summary.assert_awaited_once()
+        call_kwargs = mock_orch.run_summary.call_args[1]
+        assert call_kwargs["topic_slug"] == "backend-bugs"
+
+    @pytest.mark.asyncio
+    async def test_topic_title_uses_cache(self, tmp_path) -> None:
+        """Test that cached topic titles are used without API call."""
+        mock_orch = _make_mock_summary_orchestrator(tmp_path)
+        resolver = TopicTitleResolver()
+        resolver.put(chat_id=-1001, thread_id=7, title="General Discussion")
+
+        reply_sender = _make_mock_reply_sender()
+        reply_sender.bot.get_forum_topic_info = AsyncMock()
+
+        router = _make_router(summary_orchestrator=mock_orch)
+        router.reply_sender = reply_sender
+        router.topic_title_resolver = resolver
+
+        update = MagicMock()
+        update.update_id = 1
+        update.to_dict.return_value = {
+            "update_id": 1,
+            "message": {
+                "message_id": 42,
+                "chat": {"id": -1001, "title": "Test Group"},
+                "from": {"id": 999, "username": "alice", "first_name": "Alice"},
+                "date": 1744636800,
+                "text": "@testbot summarize today",
+                "message_thread_id": 7,
+            },
+        }
+
+        await router.handle_update(update, MagicMock())
+
+        mock_orch.run_summary.assert_awaited_once()
+        call_kwargs = mock_orch.run_summary.call_args[1]
+        assert call_kwargs["topic_slug"] == "general-discussion"
+        reply_sender.bot.get_forum_topic_info.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_no_enrichment_when_already_has_title(self, tmp_path) -> None:
+        """Test that topics with real titles are not enriched."""
+        mock_orch = _make_mock_summary_orchestrator(tmp_path)
+        resolver = TopicTitleResolver()
+
+        reply_sender = _make_mock_reply_sender()
+        reply_sender.bot.get_forum_topic_info = AsyncMock()
+
+        router = _make_router(summary_orchestrator=mock_orch)
+        router.reply_sender = reply_sender
+        router.topic_title_resolver = resolver
+
+        update = MagicMock()
+        update.update_id = 1
+        update.to_dict.return_value = {
+            "update_id": 1,
+            "message": {
+                "message_id": 42,
+                "chat": {"id": -1001, "title": "Test Group"},
+                "from": {"id": 999, "username": "alice", "first_name": "Alice"},
+                "date": 1744636800,
+                "text": "@testbot summarize today",
+                "message_thread_id": 7,
+                "thread_title": "Existing Topic",
+            },
+        }
+
+        await router.handle_update(update, MagicMock())
+
+        mock_orch.run_summary.assert_awaited_once()
+        call_kwargs = mock_orch.run_summary.call_args[1]
+        assert call_kwargs["topic_slug"] == "existing-topic"
+        reply_sender.bot.get_forum_topic_info.assert_not_awaited()

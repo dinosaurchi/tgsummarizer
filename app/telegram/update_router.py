@@ -11,7 +11,8 @@ from app.ingestion.normalizer import normalize_update_type
 from app.runtime_state import RuntimeState
 from app.telegram.command_parser import CommandVerb, ParseError, parse_command
 from app.telegram.range_resolver import resolve_time_range
-from app.telegram.scope_resolver import resolve_scope
+from app.telegram.scope_resolver import ResolvedScope, resolve_scope, slugify_topic
+from app.telegram.topic_title_resolver import TopicTitleResolver
 
 if TYPE_CHECKING:
     from telegram import Update
@@ -46,6 +47,7 @@ class UpdateRouter:
         summary_orchestrator: SummaryOrchestrator | None = None,
         run_lock: RunLock | None = None,
         timezone_name: str = "Asia/Ho_Chi_Minh",
+        topic_title_resolver: TopicTitleResolver | None = None,
     ) -> None:
         self.ingest_service = ingest_service
         self.runtime_state = runtime_state
@@ -53,6 +55,7 @@ class UpdateRouter:
         self.summary_orchestrator = summary_orchestrator
         self.run_lock = run_lock
         self.timezone_name = timezone_name
+        self.topic_title_resolver = topic_title_resolver or TopicTitleResolver()
         self.bot_username: str | None = None
         self.reply_sender: ReplySender | None = None
 
@@ -60,6 +63,23 @@ class UpdateRouter:
         """Configure bot username and reply sender after bot initialization."""
         self.bot_username = bot_username
         self.reply_sender = reply_sender
+
+    async def _enrich_topic_title(self, scope: ResolvedScope) -> ResolvedScope:
+        """Resolve real topic title when scope has a fallback thread-N slug."""
+        if scope.thread_id is None or not scope.topic_slug.startswith("thread-"):
+            return scope
+        if self.reply_sender is None:
+            return scope
+        title = await self.topic_title_resolver.resolve(
+            self.reply_sender.bot, scope.chat_id, scope.thread_id
+        )
+        if title:
+            return ResolvedScope(
+                chat_id=scope.chat_id,
+                thread_id=scope.thread_id,
+                topic_slug=slugify_topic(title),
+            )
+        return scope
 
     async def handle_update(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle a single incoming Telegram Update.
@@ -131,6 +151,7 @@ class UpdateRouter:
 
         # Step 4: Resolve scope and time range
         scope = resolve_scope(update_dict)
+        scope = await self._enrich_topic_title(scope)
         resolved_range = resolve_time_range(parsed.time_range, self.timezone_name)
 
         # Step 5: Execute the command
