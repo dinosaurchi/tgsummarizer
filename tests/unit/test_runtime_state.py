@@ -75,6 +75,9 @@ def test_to_dict_all_keys_present() -> None:
         "latest_chat_id",
         "last_telegram_error",
         "last_opencode_error",
+        "polling_active",
+        "bot_username",
+        "bot_id",
     }
     assert set(d.keys()) == expected_keys
 

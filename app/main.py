@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from app import __version__
 from app.api.routes_checks import router as checks_router
 from app.api.routes_health import router as health_router
+from app.api.routes_readyz import router as readyz_router
 from app.api.routes_state import router as state_router
 from app.config import get_settings
 from app.logging import configure_logging
@@ -90,7 +91,7 @@ async def lifespan(_: FastAPI):
         run_lock=run_lock,
         timezone_name=settings.tz,
     )
-    _bot_runner = BotRunner(settings, update_router)
+    _bot_runner = BotRunner(settings, update_router, runtime_state=runtime_state)
 
     try:
         await _bot_runner.start()
@@ -118,6 +119,7 @@ app.state.settings = settings
 
 # Include routers
 app.include_router(health_router)
+app.include_router(readyz_router)
 app.include_router(state_router)
 app.include_router(checks_router)
 

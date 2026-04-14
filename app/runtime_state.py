@@ -29,6 +29,9 @@ class RuntimeState:
     latest_chat_id: int | None = None
     last_telegram_error: str | None = None
     last_opencode_error: str | None = None
+    polling_active: bool = False
+    bot_username: str | None = None
+    bot_id: int | None = None
 
     @property
     def started_at(self) -> datetime:

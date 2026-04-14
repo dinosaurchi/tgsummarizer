@@ -7,6 +7,7 @@ import logging
 from telegram.ext import Application, ApplicationBuilder
 
 from app.config import Settings
+from app.runtime_state import RuntimeState
 from app.telegram.reply_sender import ReplySender
 from app.telegram.update_router import UpdateRouter
 
@@ -20,9 +21,15 @@ class BotRunner:
     and provides start/stop methods for long polling.
     """
 
-    def __init__(self, settings: Settings, update_router: UpdateRouter) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        update_router: UpdateRouter,
+        runtime_state: RuntimeState | None = None,
+    ) -> None:
         self.settings = settings
         self.update_router = update_router
+        self._runtime_state = runtime_state
         self.application: Application | None = None
         self.bot_username: str | None = None
 
@@ -54,16 +61,25 @@ class BotRunner:
                 reply_sender = ReplySender(self.application.bot)
                 self.update_router.set_bot_username(self.bot_username, reply_sender)
                 logger.info("Resolved bot username: @%s", self.bot_username)
+            if self._runtime_state is not None:
+                self._runtime_state.bot_username = getattr(me, "username", None)
+                self._runtime_state.bot_id = getattr(me, "id", None)
         except Exception:
             logger.warning("Failed to resolve bot username via getMe", exc_info=True)
 
         await self.application.start()
         await self.application.updater.start_polling(drop_pending_updates=True)
 
+        if self._runtime_state is not None:
+            self._runtime_state.polling_active = True
+
         logger.info("Telegram bot polling started")
 
     async def stop(self) -> None:
         """Gracefully stop the Telegram bot."""
+        if self._runtime_state is not None:
+            self._runtime_state.polling_active = False
+
         if self.application is None:
             return
 
