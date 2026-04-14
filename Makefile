@@ -1,9 +1,12 @@
 COMPOSE ?= docker compose
 
-.PHONY: lint build test up down logs shell check-credentials db-upgrade
+.PHONY: lint build test up down logs shell check-credentials check-opencode db-upgrade format
 
 lint:
 	uv run ruff check .
+
+format:
+	uv run ruff format --check .
 
 build:
 	$(COMPOSE) build
@@ -25,6 +28,9 @@ shell:
 
 check-credentials:
 	uv run python -m app.scripts.check_credentials
+
+check-opencode:
+	$(COMPOSE) exec bot python -c "import asyncio; from app.opencode.preflight import opencode_preflight; from app.config import settings; result = asyncio.run(opencode_preflight(settings)); print(result); exit(0 if result.ok else 1)"
 
 db-upgrade:
 	$(COMPOSE) exec bot alembic upgrade head

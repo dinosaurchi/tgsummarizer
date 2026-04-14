@@ -19,11 +19,11 @@ from app.opencode.runner import OpenCodeRunner
 def _make_settings(**overrides):
     """Create a mock settings object with OpenCode config."""
     defaults = {
-        "OPENCODE_BIN": "opencode",
-        "OPENCODE_CONFIG_DIR": "/tmp/test-opencode-config",
-        "OPENCODE_DEFAULT_MODEL": "test-model",
-        "OPENCODE_DEFAULT_AGENT": None,
-        "OPENCODE_WORKSPACE_DIR": "/tmp/test-opencode-workspace",
+        "opencode_bin": "opencode",
+        "opencode_config_dir": "/tmp/test-opencode-config",
+        "opencode_default_model": "test-model",
+        "opencode_default_agent": None,
+        "opencode_workspace_dir": "/tmp/test-opencode-workspace",
     }
     defaults.update(overrides)
     settings = MagicMock()
@@ -213,7 +213,7 @@ class TestOpenCodeRunnerRun:
         mock_proc.communicate = AsyncMock(return_value=(b"result", b""))
         mock_subprocess.return_value = mock_proc
 
-        runner = OpenCodeRunner(_make_settings(OPENCODE_DEFAULT_AGENT="my-agent"))
+        runner = OpenCodeRunner(_make_settings(opencode_default_agent="my-agent"))
         await runner.run("test prompt")
 
         call_args = mock_subprocess.call_args[0]

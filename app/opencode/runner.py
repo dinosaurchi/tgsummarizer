@@ -38,15 +38,15 @@ class OpenCodeRunner:
         Raises OpenCodeBinaryNotFoundError, OpenCodeConfigError.
         Called at startup.
         """
-        binary = shutil.which(self._settings.OPENCODE_BIN)
+        binary = shutil.which(self._settings.opencode_bin)
         if not binary:
             raise OpenCodeBinaryNotFoundError(
-                f"OpenCode binary '{self._settings.OPENCODE_BIN}' not found in PATH"
+                f"OpenCode binary '{self._settings.opencode_bin}' not found in PATH"
             )
-        config_dir = Path(self._settings.OPENCODE_CONFIG_DIR)
+        config_dir = Path(self._settings.opencode_config_dir)
         if not config_dir.exists():
             raise OpenCodeConfigError(f"OpenCode config dir '{config_dir}' does not exist")
-        workspace_dir = Path(self._settings.OPENCODE_WORKSPACE_DIR)
+        workspace_dir = Path(self._settings.opencode_workspace_dir)
         workspace_dir.mkdir(parents=True, exist_ok=True)
         self._validated = True
 
@@ -59,17 +59,17 @@ class OpenCodeRunner:
             await self.validate()
 
         cmd = [
-            self._settings.OPENCODE_BIN,
+            self._settings.opencode_bin,
             "run",
             "--format",
             "json",
             "--model",
-            self._settings.OPENCODE_DEFAULT_MODEL,
+            self._settings.opencode_default_model,
             "--dir",
-            self._settings.OPENCODE_WORKSPACE_DIR,
+            self._settings.opencode_workspace_dir,
         ]
-        if self._settings.OPENCODE_DEFAULT_AGENT:
-            cmd.extend(["--agent", self._settings.OPENCODE_DEFAULT_AGENT])
+        if self._settings.opencode_default_agent:
+            cmd.extend(["--agent", self._settings.opencode_default_agent])
         cmd.append(prompt)
 
         try:
@@ -81,10 +81,11 @@ class OpenCodeRunner:
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
         except FileNotFoundError:
             raise OpenCodeBinaryNotFoundError(
-                f"OpenCode binary '{self._settings.OPENCODE_BIN}' not found"
+                f"OpenCode binary '{self._settings.opencode_bin}' not found"
             ) from None
         except TimeoutError:
-            proc.kill()
+            if proc is not None:
+                proc.kill()
             raise OpenCodeTimeoutError(f"OpenCode timed out after {timeout}s") from None
 
         if proc.returncode != 0:

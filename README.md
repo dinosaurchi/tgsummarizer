@@ -8,6 +8,7 @@ A Telegram bot that summarizes topics and group conversations using OpenCode for
 - A Telegram bot token (from [@BotFather](https://t.me/botfather))
 - Python 3.12+ (for local development)
 - [uv](https://docs.astral.sh/uv/) (for local development)
+- [OpenCode](https://opencode.ai/) binary (optional, for summarize command)
 
 ## Quick Start
 
@@ -36,6 +37,7 @@ A Telegram bot that summarizes topics and group conversations using OpenCode for
 | Target | Description |
 |--------|-------------|
 | `make lint` | Run ruff linter |
+| `make format` | Check code formatting |
 | `make build` | Build Docker images |
 | `make test` | Run tests with pytest |
 | `make up` | Start services in detached mode |
@@ -43,6 +45,7 @@ A Telegram bot that summarizes topics and group conversations using OpenCode for
 | `make logs` | Follow bot logs |
 | `make shell` | Open shell in bot container |
 | `make check-credentials` | Verify Telegram bot credentials |
+| `make check-opencode` | Verify OpenCode availability in container |
 | `make db-upgrade` | Run database migrations |
 
 ## Bot Commands
@@ -62,25 +65,68 @@ A Telegram bot that summarizes topics and group conversations using OpenCode for
 @sumbot summarize 3 days
 ```
 
+### Slash Commands (alternative format)
+```
+/export today
+/summarize 2h
+```
+
 ## Debug API
 
 After `make up`, these endpoints are available at http://localhost:8080:
 
-| Endpoint | Description |
-|----------|-------------|
-| `GET /healthz` | Process liveness |
-| `GET /readyz` | Dependency readiness |
-| `GET /state` | Runtime state and counters |
-| `GET /checks/telegram` | Telegram connectivity info |
-| `GET /checks/opencode` | OpenCode availability info |
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/healthz` | GET | Process liveness — returns service name, version, start time |
+| `/readyz` | GET | Dependency readiness — checks database, telegram, polling, opencode |
+| `/state` | GET | Runtime state — uptime, timestamps, message/run counters |
+| `/checks/telegram` | GET | Telegram connectivity — bot info, webhook status, test chat |
+| `/checks/opencode` | GET | OpenCode availability — binary, model, config dir, workspace |
+
+### Example API calls
+
+```bash
+# Health check
+curl http://localhost:8080/healthz
+
+# Readiness check (returns 200 or 503)
+curl http://localhost:8080/readyz
+
+# Runtime state
+curl http://localhost:8080/state
+
+# Telegram bot info
+curl http://localhost:8080/checks/telegram
+
+# OpenCode status
+curl http://localhost:8080/checks/opencode
+```
 
 ## Architecture
 
-- Messages are continuously ingested into PostgreSQL
+```
+┌─────────────┐    ┌──────────────────┐    ┌──────────────┐
+│  Telegram   │───▶│  Bot Runner      │───▶│  PostgreSQL  │
+│  (polling)  │    │  (update_router) │    │  (messages)  │
+└─────────────┘    └──────────────────┘    └──────────────┘
+                          │                        │
+                    ┌─────┴─────┐           ┌─────┴─────┐
+                    │  Export    │           │  Summary   │
+                    │  Service   │           │  Orch.     │
+                    └─────┬─────┘           └─────┬─────┘
+                          │                        │
+                    ┌─────┴─────┐           ┌─────┴─────┐
+                    │  Markdown │           │  OpenCode  │
+                    │  File     │           │  Runner    │
+                    └───────────┘           └───────────┘
+```
+
+- Messages are continuously ingested into PostgreSQL via long polling
 - Edited messages archive the previous version before updating
-- Export is deterministic: queries DB → renders markdown → sends file
+- Export is deterministic: query DB → render markdown → send file
 - Summarize uses OpenCode: count → chunk plan → export chunks → summarize → merge
 - All artifacts are saved to `./runtime/artifacts/`
+- Debug API runs alongside the bot on port 8080
 
 ## Development
 
@@ -95,6 +141,9 @@ uv run pytest tests/ -v
 
 # Run linter
 uv run ruff check .
+
+# Run a single test file
+uv run pytest tests/unit/test_command_parser.py -v
 ```
 
 ### Running Tests
@@ -109,13 +158,56 @@ make test
 make lint
 ```
 
+### CLI Tool
+
+The `tgsumctl` CLI can be used inside the container:
+
+```bash
+# Enter the container
+make shell
+
+# Show message statistics
+uv run tgsumctl messages stats --json
+
+# Count messages in a range
+uv run tgsumctl messages count \
+  --chat-id -1001 \
+  --from 2026-04-14T00:00:00+07:00 \
+  --to 2026-04-14T23:59:59+07:00
+
+# Compute chunk plan
+uv run tgsumctl messages chunks \
+  --chat-id -1001 \
+  --from 2026-04-14T00:00:00+07:00 \
+  --to 2026-04-14T23:59:59+07:00 \
+  --batch-size 100
+
+# Export messages to stdout
+uv run tgsumctl messages export \
+  --chat-id -1001 \
+  --from 2026-04-14T00:00:00+07:00 \
+  --to 2026-04-14T23:59:59+07:00 \
+  --stdout
+```
+
 ## Configuration
 
 See `.env.example` for all available configuration options.
 
-Key configuration variables:
-- `TELEGRAM_BOT_TOKEN` - Required: Your Telegram bot token
-- `DATABASE_URL` - Database connection string (default: PostgreSQL in Docker)
-- `TZ` - Timezone (default: Asia/Ho_Chi_Minh)
-- `LOG_LEVEL` - Logging level (default: INFO)
-- `OPENCODE_DEFAULT_MODEL` - OpenCode model to use for summarization
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `TELEGRAM_BOT_TOKEN` | Yes | — | Telegram bot token from @BotFather |
+| `TELEGRAM_BOT_USERNAME` | No | (auto-detected) | Bot username (resolved via getMe) |
+| `TELEGRAM_TEST_CHAT_ID` | No | — | Chat ID for testing credential access |
+| `TELEGRAM_API_BASE` | No | `https://api.telegram.org` | Telegram API base URL |
+| `DATABASE_URL` | No | `postgresql+asyncpg://postgres:postgres@db:5432/tgsumbot` | Database connection URL |
+| `TZ` | No | `Asia/Ho_Chi_Minh` | Timezone for "today" calculations |
+| `API_HOST` | No | `0.0.0.0` | API listen host |
+| `API_PORT` | No | `8080` | API listen port |
+| `OPENCODE_BIN` | No | `opencode` | OpenCode binary path |
+| `OPENCODE_CONFIG_DIR` | No | `/app/.opencode` | OpenCode config directory |
+| `OPENCODE_DEFAULT_MODEL` | No | `opencode/big-pickle` | OpenCode model for summarization |
+| `OPENCODE_DEFAULT_AGENT` | No | (none) | OpenCode agent name |
+| `OPENCODE_WORKSPACE_DIR` | No | `/app/runtime/opencode-workspace` | OpenCode workspace directory |
+| `ARTIFACTS_DIR` | No | `/app/runtime/artifacts` | Artifacts output directory |
+| `LOG_LEVEL` | No | `INFO` | Logging level (DEBUG, INFO, WARNING, ERROR) |
