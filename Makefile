@@ -38,7 +38,7 @@ shell:
 	$(COMPOSE) exec $(APP_SERVICE) bash
 
 check-credentials:
-	$(COMPOSE) run --rm $(APP_SERVICE) python -m app.scripts.check_credentials
+	$(COMPOSE) run --rm --no-deps -e DATABASE_URL=postgresql://localhost/unused $(APP_SERVICE) python -m app.scripts.check_credentials
 
 db-upgrade:
 	$(COMPOSE) run --rm $(APP_SERVICE) alembic upgrade head

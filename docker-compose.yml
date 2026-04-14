@@ -27,7 +27,8 @@ services:
     ports:
       - "8080:8080"
     volumes:
-      - ./:/app
+      - ./runtime/artifacts:/app/runtime/artifacts
+      - ./runtime/opencode-workspace:/app/runtime/opencode-workspace
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
       interval: 10s
