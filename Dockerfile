@@ -1,19 +1,15 @@
-FROM python:3.12-slim
+FROM ghcr.io/anomalyco/opencode:latest
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
+# Install Python runtime and tzdata for the Telegram bot on top of the OpenCode base image.
+RUN apk add --no-cache python3 py3-pip tzdata
+
 # Install uv
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
-
-# Install Node.js/npm and OpenCode CLI inside the image.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends nodejs npm ca-certificates \
-    && npm install -g opencode-ai \
-    && apt-get clean \
-    && rm -rf /var/lib/apt/lists/*
 
 # Copy dependency files
 COPY pyproject.toml uv.lock README.md ./
@@ -30,6 +26,9 @@ COPY alembic.ini ./alembic.ini
 RUN mkdir -p /app/runtime/artifacts /app/runtime/opencode-workspace
 
 EXPOSE 8080
+
+# Override the base image entrypoint (`opencode`) so the container starts the bot.
+ENTRYPOINT []
 
 # Default: run the bot via uvicorn (with Telegram polling via lifespan)
 CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]

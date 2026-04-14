@@ -136,6 +136,31 @@ class TestOpenCodeRunnerRun:
     @patch("app.opencode.runner.asyncio.create_subprocess_exec")
     @patch("app.opencode.runner.shutil.which", return_value="/usr/bin/opencode")
     @patch("app.opencode.runner.Path")
+    async def test_run_rate_limit_error(self, mock_path_cls, mock_which, mock_subprocess):
+        """Test run surfaces provider rate limit errors clearly."""
+        mock_config_dir = MagicMock()
+        mock_config_dir.exists.return_value = True
+        mock_path_cls.return_value = mock_config_dir
+
+        mock_proc = AsyncMock()
+        mock_proc.returncode = 1
+        mock_proc.communicate = AsyncMock(
+            return_value=(b"", b"FreeUsageLimitError: Rate limit exceeded")
+        )
+        mock_proc.kill = MagicMock()
+        mock_subprocess.return_value = mock_proc
+
+        runner = OpenCodeRunner(_make_settings())
+        with pytest.raises(
+            OpenCodeExecutionError, match="provider rate limit exceeded"
+        ) as exc_info:
+            await runner.run("test prompt")
+        assert exc_info.value.return_code == 1
+        assert "Rate limit exceeded" in exc_info.value.stderr
+
+    @patch("app.opencode.runner.asyncio.create_subprocess_exec")
+    @patch("app.opencode.runner.shutil.which", return_value="/usr/bin/opencode")
+    @patch("app.opencode.runner.Path")
     async def test_run_timeout(self, mock_path_cls, mock_which, mock_subprocess):
         """Test run raises OpenCodeTimeoutError on timeout."""
         mock_config_dir = MagicMock()

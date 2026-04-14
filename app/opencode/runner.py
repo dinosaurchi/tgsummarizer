@@ -89,10 +89,17 @@ class OpenCodeRunner:
             raise OpenCodeTimeoutError(f"OpenCode timed out after {timeout}s") from None
 
         if proc.returncode != 0:
+            stderr_text = stderr.decode(errors="replace")
+            if "FreeUsageLimitError" in stderr_text or "Rate limit exceeded" in stderr_text:
+                raise OpenCodeExecutionError(
+                    "OpenCode provider rate limit exceeded; try again later or configure a paid provider",
+                    return_code=proc.returncode,
+                    stderr=stderr_text,
+                )
             raise OpenCodeExecutionError(
                 f"OpenCode failed with exit code {proc.returncode}",
                 return_code=proc.returncode,
-                stderr=stderr.decode(errors="replace"),
+                stderr=stderr_text,
             )
 
         return stdout.decode(errors="replace")

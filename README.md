@@ -27,7 +27,7 @@ A Telegram bot that summarizes topics and group conversations using OpenCode for
    make up
    ```
 
-   For `summarize` to work in Docker, the image installs the OpenCode CLI and the default
+   The bot image is built on top of the official OpenCode container image, and the default
    `docker-compose.yml` mounts your local OpenCode config/state directories from `$HOME`.
    If your local OpenCode setup uses different paths, update those volume mounts first.
 

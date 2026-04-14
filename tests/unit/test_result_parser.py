@@ -67,6 +67,43 @@ class TestOpenCodeResultParser:
         result = self.parser.parse("This is plain text output")
         assert result == "This is plain text output"
 
+    def test_parse_json_event_stream(self) -> None:
+        """Test parsing newline-delimited OpenCode JSON text events."""
+        raw = "\n".join(
+            [
+                json.dumps({"type": "step_start", "part": {"type": "step-start"}}),
+                json.dumps(
+                    {
+                        "type": "text",
+                        "part": {
+                            "type": "text",
+                            "text": "## Summary\nHello from OpenCode",
+                        },
+                    }
+                ),
+                json.dumps({"type": "step_finish", "part": {"type": "step-finish"}}),
+            ]
+        )
+        result = self.parser.parse(raw)
+        assert result == "## Summary\nHello from OpenCode"
+
+    def test_parse_multiple_json_text_events(self) -> None:
+        """Test parsing multiple JSON text events joins them in order."""
+        raw = "\n".join(
+            [
+                json.dumps({"type": "text", "part": {"type": "text", "text": "first"}}),
+                json.dumps({"type": "text", "part": {"type": "text", "text": "second"}}),
+            ]
+        )
+        result = self.parser.parse(raw)
+        assert result == "first\nsecond"
+
+    def test_parse_single_json_event_object(self) -> None:
+        """Test parsing a single OpenCode text event object."""
+        data = json.dumps({"type": "text", "part": {"type": "text", "text": "hello"}})
+        result = self.parser.parse(data)
+        assert result == "hello"
+
     def test_parse_plain_text_with_whitespace(self) -> None:
         """Test parsing plain text with surrounding whitespace."""
         result = self.parser.parse("  \n  Some text  \n  ")
