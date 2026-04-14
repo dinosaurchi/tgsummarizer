@@ -69,6 +69,11 @@ def format_credential_report(result: dict[str, Any]) -> str:
         lines.append(f"Bot: @{bot.get('username', 'N/A')}")
         lines.append(f"  ID: {bot.get('id', 'N/A')}")
         lines.append(f"  Name: {bot.get('first_name', 'N/A')}")
+        privacy_disabled = bool(bot.get("can_read_all_group_messages"))
+        if privacy_disabled:
+            lines.append("  Privacy mode: disabled")
+        else:
+            lines.append("  Privacy mode: enabled")
         lines.append("")
 
     webhook = result.get("webhook", {})

@@ -30,7 +30,16 @@ class TestCheckCredentials:
         """Test successful credential check."""
         client = mock_client_cls.return_value.__enter__.return_value
         client.get.side_effect = [
-            _make_response({"ok": True, "result": {"id": 1, "username": "sumbot"}}),
+            _make_response(
+                {
+                    "ok": True,
+                    "result": {
+                        "id": 1,
+                        "username": "sumbot",
+                        "can_read_all_group_messages": True,
+                    },
+                }
+            ),
             _make_response({"ok": True, "result": {"url": ""}}),
         ]
 
@@ -43,7 +52,16 @@ class TestCheckCredentials:
         """Test credential check with webhook configured."""
         client = mock_client_cls.return_value.__enter__.return_value
         client.get.side_effect = [
-            _make_response({"ok": True, "result": {"id": 1, "username": "sumbot"}}),
+            _make_response(
+                {
+                    "ok": True,
+                    "result": {
+                        "id": 1,
+                        "username": "sumbot",
+                        "can_read_all_group_messages": False,
+                    },
+                }
+            ),
             _make_response({"ok": True, "result": {"url": "https://example.com/webhook"}}),
         ]
 
@@ -68,7 +86,16 @@ class TestCheckTelegramCredentials:
         """Test successful credential check with settings object."""
         client = mock_client_cls.return_value.__enter__.return_value
         client.get.side_effect = [
-            _make_response({"ok": True, "result": {"id": 1, "username": "sumbot"}}),
+            _make_response(
+                {
+                    "ok": True,
+                    "result": {
+                        "id": 1,
+                        "username": "sumbot",
+                        "can_read_all_group_messages": True,
+                    },
+                }
+            ),
             _make_response({"ok": True, "result": {"url": ""}}),
         ]
 
@@ -84,7 +111,16 @@ class TestCheckTelegramCredentials:
         """Test credential check with test chat ID."""
         client = mock_client_cls.return_value.__enter__.return_value
         client.get.side_effect = [
-            _make_response({"ok": True, "result": {"id": 1, "username": "sumbot"}}),
+            _make_response(
+                {
+                    "ok": True,
+                    "result": {
+                        "id": 1,
+                        "username": "sumbot",
+                        "can_read_all_group_messages": True,
+                    },
+                }
+            ),
             _make_response({"ok": True, "result": {"url": ""}}),
             _make_response({"ok": True, "result": {"id": -1001, "title": "Test"}}),
         ]
@@ -105,7 +141,12 @@ class TestFormatCredentialReport:
     def test_format_report_with_bot_info(self) -> None:
         """Test report formatting with bot info."""
         result = {
-            "bot": {"username": "testbot", "id": 123, "first_name": "Test Bot"},
+            "bot": {
+                "username": "testbot",
+                "id": 123,
+                "first_name": "Test Bot",
+                "can_read_all_group_messages": True,
+            },
             "webhook": {"url": ""},
         }
         report = format_credential_report(result)
@@ -113,16 +154,23 @@ class TestFormatCredentialReport:
         assert "123" in report
         assert "Test Bot" in report
         assert "No webhook configured" in report
+        assert "Privacy mode: disabled" in report
 
     def test_format_report_with_webhook(self) -> None:
         """Test report formatting with webhook configured."""
         result = {
-            "bot": {"username": "testbot", "id": 123, "first_name": "Test Bot"},
+            "bot": {
+                "username": "testbot",
+                "id": 123,
+                "first_name": "Test Bot",
+                "can_read_all_group_messages": False,
+            },
             "webhook": {"url": "https://example.com/webhook"},
         }
         report = format_credential_report(result)
         assert "Webhook configured" in report
         assert "https://example.com/webhook" in report
+        assert "Privacy mode: enabled" in report
 
     def test_format_report_empty(self) -> None:
         """Test report formatting with empty result."""

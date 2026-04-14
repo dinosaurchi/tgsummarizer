@@ -27,7 +27,7 @@ shell:
 	$(COMPOSE) exec bot bash
 
 check-credentials:
-	uv run python -m app.scripts.check_credentials
+	set -a; . ./.env; set +a; uv run python -m app.scripts.check_credentials
 
 check-opencode:
 	$(COMPOSE) exec bot python -c "import asyncio; from app.opencode.preflight import opencode_preflight; from app.config import settings; result = asyncio.run(opencode_preflight(settings)); print(result); exit(0 if result.ok else 1)"

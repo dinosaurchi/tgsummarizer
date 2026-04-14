@@ -65,6 +65,16 @@ def main() -> int:
         f"(id={bot.get('id')}, name={bot.get('first_name')!r})",
         file=sys.stderr,
     )
+    privacy_disabled = bool(bot.get("can_read_all_group_messages"))
+    if not privacy_disabled:
+        print(
+            "[WARN] Bot privacy mode is enabled. Disable privacy mode in BotFather "
+            "so group mention commands are delivered reliably.",
+            file=sys.stderr,
+        )
+        return 1
+
+    print("[OK] Bot privacy mode is disabled", file=sys.stderr)
 
     # Check test chat if configured
     if settings.telegram_test_chat_id:
