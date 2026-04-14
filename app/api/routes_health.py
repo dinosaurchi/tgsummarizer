@@ -1,20 +1,30 @@
-from datetime import datetime, timezone
+"""Health check endpoint for the Telegram Topic Summary Bot."""
 
-from fastapi import APIRouter, Depends
+from __future__ import annotations
+
+from fastapi import APIRouter, Request
 
 from app import __version__
-from app.api.dependencies import get_runtime_state
 from app.runtime_state import RuntimeState
 
 router = APIRouter()
 
 
+def get_runtime_state(request: Request) -> RuntimeState:
+    """Get runtime state from app state."""
+    return request.app.state.runtime_state  # type: ignore[no-any-return]
+
+
 @router.get("/healthz")
-def healthz(runtime_state: RuntimeState = Depends(get_runtime_state)) -> dict[str, object]:
+def healthz(request: Request) -> dict[str, object]:
+    """Health check endpoint.
+
+    Returns basic service information and status.
+    """
+    runtime_state = get_runtime_state(request)
     return {
-        "ok": True,
         "service": "telegram-topic-summary-bot",
-        "started_at": runtime_state.started_at.isoformat(),
-        "now": datetime.now(timezone.utc).isoformat(),
         "version": __version__,
+        "start_time": runtime_state.start_time.isoformat(),
+        "ok": True,
     }

@@ -1,7 +1,7 @@
 """Initial baseline schema."""
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "0001_initial"
 down_revision = None
@@ -29,8 +29,12 @@ def upgrade() -> None:
     )
     op.create_index("ix_telegram_messages_chat_id", "telegram_messages", ["chat_id"])
     op.create_index("ix_telegram_messages_message_id", "telegram_messages", ["message_id"])
-    op.create_index("ix_telegram_messages_message_thread_id", "telegram_messages", ["message_thread_id"])
-    op.create_index("ix_telegram_messages_telegram_created_at", "telegram_messages", ["telegram_created_at"])
+    op.create_index(
+        "ix_telegram_messages_message_thread_id", "telegram_messages", ["message_thread_id"]
+    )
+    op.create_index(
+        "ix_telegram_messages_telegram_created_at", "telegram_messages", ["telegram_created_at"]
+    )
 
     op.create_table(
         "telegram_message_archives",
@@ -47,7 +51,9 @@ def upgrade() -> None:
         "telegram_message_archives",
         ["message_row_id"],
     )
-    op.create_index("ix_telegram_message_archives_chat_id", "telegram_message_archives", ["chat_id"])
+    op.create_index(
+        "ix_telegram_message_archives_chat_id", "telegram_message_archives", ["chat_id"]
+    )
     op.create_index(
         "ix_telegram_message_archives_message_id",
         "telegram_message_archives",

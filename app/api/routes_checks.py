@@ -1,49 +1,63 @@
+"""Check endpoints for the Telegram Topic Summary Bot."""
+
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from typing import Any
 
-from app.api.dependencies import get_runtime_state, get_settings_from_request
+from fastapi import APIRouter, Request
+
 from app.config import Settings
-from app.db.session import SessionLocal, check_database_connectivity
 from app.runtime_state import RuntimeState
 from app.telegram.credential_check import check_telegram_credentials
 
 router = APIRouter()
 
 
-@router.get("/readyz")
-def readyz(
-    settings: Settings = Depends(get_settings_from_request),
-    runtime_state: RuntimeState = Depends(get_runtime_state),
-) -> dict[str, object]:
-    db_ok = check_database_connectivity(SessionLocal)
+def get_runtime_state(request: Request) -> RuntimeState:
+    """Get runtime state from app state."""
+    return request.app.state.runtime_state  # type: ignore[no-any-return]
+
+
+def get_settings(request: Request) -> Settings:
+    """Get settings from app state."""
+    return request.app.state.settings  # type: ignore[no-any-return]
+
+
+@router.get("/checks/telegram")
+def telegram_check(request: Request) -> dict[str, Any]:
+    """Check Telegram credentials.
+
+    Verifies the bot token and returns bot identity information.
+    """
+    settings = get_settings(request)
+    runtime_state = get_runtime_state(request)
+
     telegram_ok = False
     telegram_error = None
+    result: dict[str, Any] = {}
+
     try:
-        check_telegram_credentials(settings)
+        result = check_telegram_credentials(settings)
         telegram_ok = True
         runtime_state.last_telegram_error = None
-    except Exception as exc:  # pragma: no cover - exercised through unit tests in the checker
+    except Exception as exc:
         telegram_error = str(exc)
         runtime_state.last_telegram_error = telegram_error
 
     return {
-        "ok": db_ok and telegram_ok,
-        "checks": {
-            "database": {"ok": db_ok},
-            "telegram": {"ok": telegram_ok, "error": telegram_error},
-        },
+        "ok": telegram_ok,
+        "error": telegram_error,
+        "result": result if telegram_ok else None,
     }
 
 
-@router.get("/checks/telegram")
-def telegram_check(settings: Settings = Depends(get_settings_from_request)) -> dict[str, object]:
-    result = check_telegram_credentials(settings)
-    return {"ok": True, **result}
-
-
 @router.get("/checks/opencode")
-def opencode_check() -> dict[str, object]:
+def opencode_check() -> dict[str, Any]:
+    """Check OpenCode availability.
+
+    Returns placeholder for now - OpenCode integration will be
+    implemented in later passes.
+    """
     return {
         "ok": False,
         "implemented": False,

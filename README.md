@@ -1,40 +1,100 @@
 # Telegram Topic Summary Bot
 
-Baseline starter repo for a Telegram group/topic summary bot.
+A Telegram bot that summarizes topics and group conversations using OpenCode for AI-powered summarization.
 
-This starter is intentionally **scaffold-first**:
-- strict config and Docker/compose wiring are in place
-- main package/module boundaries already exist
-- lint / build / test / up / check-credentials targets are prewired
-- Telegram credential preflight is implemented
-- command parsing, time-window parsing, artifact naming, transcript rendering, DB models, and API skeleton already exist
-- OpenCode integration is only stubbed for now, so later passes can land it cleanly behind one boundary
+## Prerequisites
 
-## Quick start
+- Docker and Docker Compose
+- A Telegram bot token (from [@BotFather](https://t.me/botfather))
+- Python 3.12+ (for local development)
+- [uv](https://docs.astral.sh/uv/) (for local development)
 
-1. Copy `.env.example` to `.env` and fill the required values.
-2. Run `make build`.
-3. Run `make check-credentials`.
-4. Run `make up`.
-5. Open `http://localhost:8080/healthz`.
+## Quick Start
 
-## Current status
+1. Copy the example environment file:
+   ```bash
+   cp .env.example .env
+   ```
 
-This repo is **not the completed bot**. It is a shaped baseline so implementation can follow the handoff without spending time on first-time repo setup.
+2. Edit `.env` and fill in your Telegram bot token:
+   ```
+   TELEGRAM_BOT_TOKEN=your-bot-token-here
+   ```
 
-## Main commands
+3. Start the services:
+   ```bash
+   make up
+   ```
 
-- `make lint`
-- `make test`
-- `make build`
-- `make up`
-- `make down`
-- `make logs`
-- `make check-credentials`
-- `make db-upgrade`
+4. Verify the bot is running:
+   ```bash
+   curl http://localhost:8080/healthz
+   ```
 
-## Notes
+## Makefile Targets
 
-- The app defaults to timezone `Asia/Ho_Chi_Minh`.
-- Summary language is intended to be English-only for v1.
-- OpenCode runtime integration is intentionally left as a later implementation pass.
+| Target | Description |
+|--------|-------------|
+| `make lint` | Run ruff linter |
+| `make build` | Build Docker images |
+| `make test` | Run tests with pytest |
+| `make up` | Start services in detached mode |
+| `make down` | Stop services |
+| `make logs` | Follow bot logs |
+| `make shell` | Open shell in bot container |
+| `make check-credentials` | Verify Telegram bot credentials |
+| `make db-upgrade` | Run database migrations |
+
+## Bot Commands
+
+| Command | Description |
+|---------|-------------|
+| `/summary` | Generate a summary of recent messages |
+| `/export` | Export messages to a file |
+
+## Debug API Endpoints
+
+| Endpoint | Description |
+|----------|-------------|
+| `GET /healthz` | Health check endpoint |
+| `GET /state` | Current runtime state |
+| `GET /checks/telegram` | Verify Telegram credentials |
+| `GET /checks/opencode` | Verify OpenCode availability (placeholder) |
+
+## Development
+
+### Local Development with uv
+
+```bash
+# Install dependencies
+uv sync
+
+# Run tests
+uv run pytest tests/ -v
+
+# Run linter
+uv run ruff check .
+```
+
+### Running Tests
+
+```bash
+make test
+```
+
+### Running Linter
+
+```bash
+make lint
+```
+
+## Configuration
+
+See `.env.example` for all available configuration options.
+
+Key configuration variables:
+- `TELEGRAM_BOT_TOKEN` - Required: Your Telegram bot token
+- `DATABASE_URL` - Database connection string (default: PostgreSQL in Docker)
+- `TZ` - Timezone (default: Asia/Ho_Chi_Minh)
+- `LOG_LEVEL` - Logging level (default: INFO)
+- `OPENCODE_DEFAULT_MODEL` - OpenCode model to use for summarization

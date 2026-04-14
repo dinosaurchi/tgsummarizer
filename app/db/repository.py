@@ -22,10 +22,14 @@ def build_messages_query(
         query = query.where(TelegramMessage.message_thread_id.is_(None))
     else:
         query = query.where(TelegramMessage.message_thread_id == thread_id)
-    return query.order_by(TelegramMessage.telegram_created_at.asc(), TelegramMessage.message_id.asc())
+    return query.order_by(
+        TelegramMessage.telegram_created_at.asc(), TelegramMessage.message_id.asc()
+    )
 
 
-def count_messages(*, session: Session, chat_id: int, start_at: datetime, thread_id: int | None) -> int:
+def count_messages(
+    *, session: Session, chat_id: int, start_at: datetime, thread_id: int | None
+) -> int:
     base = build_messages_query(chat_id=chat_id, start_at=start_at, thread_id=thread_id).subquery()
     return int(session.execute(select(func.count()).select_from(base)).scalar_one())
 

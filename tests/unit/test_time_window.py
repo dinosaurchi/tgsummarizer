@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -14,7 +14,7 @@ def test_parse_time_window_relative() -> None:
 
 def test_parse_time_window_today() -> None:
     spec = parse_time_window("today")
-    now = datetime(2026, 4, 14, 10, 30, tzinfo=timezone.utc)
+    now = datetime(2026, 4, 14, 10, 30, tzinfo=UTC)
     start = resolve_window_start(now=now, timezone=ZoneInfo("Asia/Ho_Chi_Minh"), spec=spec)
     assert start.isoformat() == "2026-04-13T17:00:00+00:00"
 

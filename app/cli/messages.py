@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -20,15 +20,20 @@ class QueryArgs:
 
 
 def run_count(args: QueryArgs) -> int:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     window = parse_time_window(args.window)
     start_at = resolve_window_start(now=now, timezone=ZoneInfo(args.timezone_name), spec=window)
     with SessionLocal() as session:
-        return count_messages(session=session, chat_id=args.chat_id, start_at=start_at, thread_id=args.thread_id)
+        return count_messages(
+            session=session,
+            chat_id=args.chat_id,
+            start_at=start_at,
+            thread_id=args.thread_id,
+        )
 
 
 def run_export(args: QueryArgs, output_path: Path) -> Path:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     window = parse_time_window(args.window)
     start_at = resolve_window_start(now=now, timezone=ZoneInfo(args.timezone_name), spec=window)
     with SessionLocal() as session:
