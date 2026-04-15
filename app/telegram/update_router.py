@@ -7,8 +7,9 @@ import time
 from typing import TYPE_CHECKING
 
 from app.ingestion.ingest_service import IngestService
-from app.ingestion.normalizer import normalize_update_type
+from app.ingestion.normalizer import _MEDIA_FIELDS, _detect_reply_media, normalize_update_type
 from app.runtime_state import RuntimeState
+from app.summary.attachment_processor import AttachmentProcessor
 from app.telegram.command_parser import CommandVerb, ParseError, parse_command
 from app.telegram.range_resolver import resolve_time_range
 from app.telegram.scope_resolver import ResolvedScope, resolve_scope, slugify_topic
@@ -20,6 +21,7 @@ if TYPE_CHECKING:
 
     from app.export.export_service import ExportService
     from app.runtime_state import RunLock
+    from app.summary.attachment_processor import AttachmentProcessor
     from app.summary.orchestration import SummaryOrchestrator
     from app.telegram.reply_sender import ReplySender, _TypingIndicator
 
@@ -46,6 +48,7 @@ class UpdateRouter:
         export_service: ExportService | None = None,
         summary_orchestrator: SummaryOrchestrator | None = None,
         run_lock: RunLock | None = None,
+        attachment_processor: AttachmentProcessor | None = None,
         timezone_name: str = "Asia/Ho_Chi_Minh",
         topic_title_resolver: TopicTitleResolver | None = None,
     ) -> None:
@@ -54,6 +57,7 @@ class UpdateRouter:
         self.export_service = export_service
         self.summary_orchestrator = summary_orchestrator
         self.run_lock = run_lock
+        self.attachment_processor = attachment_processor
         self.timezone_name = timezone_name
         self.topic_title_resolver = topic_title_resolver or TopicTitleResolver()
         self.bot_username: str | None = None
@@ -158,6 +162,50 @@ class UpdateRouter:
         if parsed.verb == CommandVerb.EXPORT:
             await self._handle_export(message, scope, resolved_range)
         elif parsed.verb == CommandVerb.SUMMARIZE:
+            # Check for reply-to-attachment
+            reply_to_message = message.get("reply_to_message")
+            if reply_to_message is not None:
+                has_media, media_kind, media_filename, file_id, mime_type = _detect_reply_media(
+                    reply_to_message
+                )
+                if has_media:
+                    # Check for multiple attachments
+                    media_count = sum(
+                        1
+                        for kind in _MEDIA_FIELDS
+                        if kind in reply_to_message and reply_to_message[kind] is not None
+                    )
+                    # Unsupported kinds: video, audio, voice, video_note,
+                    # sticker, animation, video_message
+                    unsupported_kinds = {
+                        "video",
+                        "audio",
+                        "voice",
+                        "video_note",
+                        "sticker",
+                        "animation",
+                        "video_message",
+                    }
+
+                    if media_count > 1 or media_kind in unsupported_kinds:
+                        await self.reply_sender.send_attachment_unsupported_reply(
+                            chat_id=message["chat"]["id"],
+                            reply_to_message_id=message["message_id"],
+                            filename=media_filename,
+                        )
+                        return
+
+                    await self._handle_attachment_summary(
+                        message,
+                        scope,
+                        resolved_range,
+                        reply_to_message,
+                        file_id,
+                        mime_type,
+                        media_filename,
+                    )
+                    return
+            # No reply-to-attachment → fall through to existing handler
             await self._handle_summarize(message, scope, resolved_range)
 
     async def _handle_export(
@@ -357,6 +405,142 @@ class UpdateRouter:
                 )
             except Exception:
                 logger.exception("Error sending summary failure reply")
+        finally:
+            if typing_indicator is not None:
+                await typing_indicator.stop()
+            if self.run_lock is not None:
+                self.run_lock.release(scope.chat_id, scope.thread_id)
+
+    async def _handle_attachment_summary(
+        self,
+        message: dict,
+        scope,
+        resolved_range,
+        reply_to_message: dict,
+        file_id: str | None,
+        mime_type: str | None,
+        filename: str | None,
+    ) -> None:
+        """Handle a summarize command that replies to a message with an attachment."""
+        assert self.reply_sender is not None
+        typing_indicator: _TypingIndicator | None = None
+
+        # Check concurrency lock
+        if self.run_lock is not None and not self.run_lock.acquire(scope.chat_id, scope.thread_id):
+            try:
+                await self.reply_sender.send_already_running_reply(
+                    chat_id=scope.chat_id,
+                    reply_to_message_id=message["message_id"],
+                )
+            except Exception:
+                logger.exception("Error sending already-running reply")
+            return
+
+        self.runtime_state.mark_summary_requested()
+
+        if self.attachment_processor is None:
+            await self.reply_sender.send_error_reply(
+                chat_id=scope.chat_id,
+                reply_to_message_id=message["message_id"],
+                error_message="Attachment processing is not available.",
+            )
+            if self.run_lock is not None:
+                self.run_lock.release(scope.chat_id, scope.thread_id)
+            return
+
+        if self.summary_orchestrator is None:
+            await self.reply_sender.send_error_reply(
+                chat_id=scope.chat_id,
+                reply_to_message_id=message["message_id"],
+                error_message="Summarization is not available (OpenCode not configured).",
+            )
+            if self.run_lock is not None:
+                self.run_lock.release(scope.chat_id, scope.thread_id)
+            return
+
+        from_user = message.get("from")
+        user_id = from_user.get("id") if from_user else None
+
+        logger.info(
+            "run_type=attachment_summary chat_id=%s thread_id=%s topic=%s "
+            "filename=%s mime_type=%s status=running",
+            scope.chat_id,
+            scope.thread_id,
+            scope.topic_slug,
+            filename,
+            mime_type,
+        )
+        t0 = time.monotonic()
+
+        try:
+            typing_indicator = await self.reply_sender.start_typing_indicator(
+                chat_id=scope.chat_id,
+                message_thread_id=_message_thread_id(message),
+            )
+
+            # Step 1: Extract text from attachment
+            # file_id is guaranteed to be present when has_media is True
+            assert file_id is not None
+            extracted_text = await self.attachment_processor.process(
+                file_id=file_id,  # type: ignore[arg-type]
+                mime_type=mime_type,
+                filename=filename,
+                chat_id=scope.chat_id,
+                message_id=message["message_id"],
+            )
+
+            # Step 2: Run attachment summary
+            result = await self.summary_orchestrator.run_attachment_summary(
+                extracted_text=extracted_text,
+                filename=filename,
+                mime_type=mime_type,
+                chat_id=scope.chat_id,
+                thread_id=scope.thread_id,
+                topic_slug=scope.topic_slug,
+                requested_by_user_id=user_id,
+                trigger_message_id=message["message_id"],
+            )
+
+            # Step 3: Send reply
+            await self.reply_sender.send_attachment_summary_reply(
+                chat_id=scope.chat_id,
+                reply_to_message_id=message["message_id"],
+                artifact_path=result["artifact_path"],
+                filename=filename,
+                mime_type=mime_type,
+            )
+
+            # Update runtime state
+            self.runtime_state.mark_summary_success()
+
+            elapsed = time.monotonic() - t0
+            logger.info(
+                "run_type=attachment_summary chat_id=%s thread_id=%s topic=%s "
+                "status=completed duration=%.2fs",
+                scope.chat_id,
+                scope.thread_id,
+                scope.topic_slug,
+                elapsed,
+            )
+        except Exception as e:
+            elapsed = time.monotonic() - t0
+            logger.exception(
+                "run_type=attachment_summary chat_id=%s thread_id=%s topic=%s "
+                "status=failed duration=%.2fs error=%s",
+                scope.chat_id,
+                scope.thread_id,
+                scope.topic_slug,
+                elapsed,
+                e,
+            )
+            try:
+                await self.reply_sender.send_error_reply(
+                    chat_id=scope.chat_id,
+                    reply_to_message_id=message["message_id"],
+                    error_message=str(e),
+                )
+            except Exception:
+                logger.exception("Error sending attachment summary failure reply")
         finally:
             if typing_indicator is not None:
                 await typing_indicator.stop()

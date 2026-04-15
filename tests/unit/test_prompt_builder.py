@@ -88,3 +88,53 @@ class TestPromptBuilder:
         prompt = self.builder.build_merge_prompt(["first", "second"], "test")
         assert "CHUNK 1 SUMMARY" in prompt
         assert "CHUNK 2 SUMMARY" in prompt
+
+    # Attachment prompt tests
+
+    def test_build_attachment_prompt_includes_filename(self) -> None:
+        """Test attachment prompt contains the filename."""
+        prompt = self.builder.build_attachment_prompt(
+            "Some extracted text",
+            filename="document.pdf",
+            mime_type=None,
+        )
+        assert "document.pdf" in prompt
+
+    def test_build_attachment_prompt_includes_mime_type(self) -> None:
+        """Test attachment prompt contains MIME type as fallback label."""
+        prompt = self.builder.build_attachment_prompt(
+            "Some extracted text",
+            filename=None,
+            mime_type="image/jpeg",
+        )
+        assert "image/jpeg" in prompt
+
+    def test_build_attachment_prompt_includes_extracted_text(self) -> None:
+        """Test attachment prompt includes the extracted text."""
+        prompt = self.builder.build_attachment_prompt(
+            "Hello world extracted text content",
+            filename="doc.txt",
+            mime_type="text/plain",
+        )
+        assert "Hello world extracted text content" in prompt
+
+    def test_build_attachment_prompt_structure_sections(self) -> None:
+        """Test attachment prompt contains all 4 required sections."""
+        prompt = self.builder.build_attachment_prompt(
+            "Some text",
+            filename="doc.pdf",
+            mime_type=None,
+        )
+        assert "## Overview" in prompt
+        assert "## Key Content" in prompt
+        assert "## Summary" in prompt
+        assert "## Notes" in prompt
+
+    def test_build_attachment_prompt_english_only(self) -> None:
+        """Test attachment prompt specifies English output."""
+        prompt = self.builder.build_attachment_prompt(
+            "Some text",
+            filename="doc.pdf",
+            mime_type=None,
+        )
+        assert "English only" in prompt

@@ -428,3 +428,220 @@ class TestSummarizeE2ELifecycle:
         mock_repo.update_artifact_run_by_path.assert_called_once()
         call_kwargs = mock_repo.update_artifact_run_by_path.call_args[1]
         assert call_kwargs["reply_message_id"] == 555
+
+
+class TestAttachmentSummary:
+    """Tests for run_attachment_summary method."""
+
+    @pytest.mark.asyncio
+    async def test_attachment_summary_creates_artifact_run_with_correct_type(
+        self, tmp_path
+    ) -> None:
+        """Verify artifact_run is created with run_type='attachment_summary'."""
+        run = ArtifactRun(id=1, run_type="attachment_summary", status="running", chat_id=-1001)
+        mock_repo = AsyncMock()
+        mock_repo.create_artifact_run = AsyncMock(return_value=run)
+        mock_repo.update_artifact_run = AsyncMock(return_value=run)
+
+        mock_runner = AsyncMock()
+        mock_runner.run = AsyncMock(return_value='{"text": "Attachment summary"}')
+
+        mock_parser = MagicMock()
+        mock_parser.parse = MagicMock(return_value="Attachment summary")
+
+        orch = _make_orchestrator(mock_repo, mock_runner, mock_parser, tmp_path)
+
+        await orch.run_attachment_summary(
+            extracted_text="This is some attachment text.",
+            filename="document.pdf",
+            mime_type="application/pdf",
+            chat_id=-1001,
+            thread_id=None,
+            topic_slug="general",
+            requested_by_user_id=999,
+            trigger_message_id=42,
+        )
+
+        create_kwargs = mock_repo.create_artifact_run.call_args[0][1]
+        assert create_kwargs["run_type"] == "attachment_summary"
+
+    @pytest.mark.asyncio
+    async def test_attachment_summary_calls_opencode_once(self, tmp_path) -> None:
+        """No chunking/merging needed - OpenCode should be called exactly once."""
+        run = ArtifactRun(id=1, run_type="attachment_summary", status="running", chat_id=-1001)
+        mock_repo = AsyncMock()
+        mock_repo.create_artifact_run = AsyncMock(return_value=run)
+        mock_repo.update_artifact_run = AsyncMock(return_value=run)
+
+        mock_runner = AsyncMock()
+        mock_runner.run = AsyncMock(return_value='{"text": "Summary"}')
+
+        mock_parser = MagicMock()
+        mock_parser.parse = MagicMock(return_value="Summary")
+
+        orch = _make_orchestrator(mock_repo, mock_runner, mock_parser, tmp_path)
+
+        await orch.run_attachment_summary(
+            extracted_text="Attachment text here.",
+            filename=None,
+            mime_type=None,
+            chat_id=-1001,
+            thread_id=None,
+            topic_slug="general",
+            requested_by_user_id=None,
+            trigger_message_id=1,
+        )
+
+        assert mock_runner.run.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_attachment_summary_writes_correct_artifact(self, tmp_path) -> None:
+        """File name starts with summary-attachment-."""
+        run = ArtifactRun(id=1, run_type="attachment_summary", status="running", chat_id=-1001)
+        mock_repo = AsyncMock()
+        mock_repo.create_artifact_run = AsyncMock(return_value=run)
+        mock_repo.update_artifact_run = AsyncMock(return_value=run)
+
+        mock_runner = AsyncMock()
+        mock_runner.run = AsyncMock(return_value='{"text": "Attachment summary content"}')
+
+        mock_parser = MagicMock()
+        mock_parser.parse = MagicMock(return_value="Attachment summary content")
+
+        orch = _make_orchestrator(mock_repo, mock_runner, mock_parser, tmp_path)
+
+        result = await orch.run_attachment_summary(
+            extracted_text="Some attachment content.",
+            filename="file.txt",
+            mime_type="text/plain",
+            chat_id=-1001,
+            thread_id=None,
+            topic_slug="general",
+            requested_by_user_id=None,
+            trigger_message_id=1,
+        )
+
+        import os
+
+        assert os.path.basename(result["artifact_path"]).startswith("summary-attachment-")
+        assert os.path.exists(result["artifact_path"])
+
+    @pytest.mark.asyncio
+    async def test_attachment_summary_marks_completed_on_success(self, tmp_path) -> None:
+        """artifact_run.status == 'completed' after successful summary."""
+        run = ArtifactRun(id=1, run_type="attachment_summary", status="running", chat_id=-1001)
+        mock_repo = AsyncMock()
+        mock_repo.create_artifact_run = AsyncMock(return_value=run)
+        mock_repo.update_artifact_run = AsyncMock(return_value=run)
+
+        mock_runner = AsyncMock()
+        mock_runner.run = AsyncMock(return_value='{"text": "Summary"}')
+
+        mock_parser = MagicMock()
+        mock_parser.parse = MagicMock(return_value="Summary")
+
+        orch = _make_orchestrator(mock_repo, mock_runner, mock_parser, tmp_path)
+
+        await orch.run_attachment_summary(
+            extracted_text="Attachment text.",
+            filename=None,
+            mime_type=None,
+            chat_id=-1001,
+            thread_id=None,
+            topic_slug="general",
+            requested_by_user_id=None,
+            trigger_message_id=1,
+        )
+
+        update_kwargs = mock_repo.update_artifact_run.call_args[1]
+        assert update_kwargs["status"] == "completed"
+        assert "artifact_path" in update_kwargs
+
+    @pytest.mark.asyncio
+    async def test_attachment_summary_marks_failed_on_opencode_error(self, tmp_path) -> None:
+        """artifact_run.status == 'failed' when OpenCode raises an error."""
+        from app.opencode.errors import OpenCodeUnavailableError
+
+        run = ArtifactRun(id=1, run_type="attachment_summary", status="running", chat_id=-1001)
+        mock_repo = AsyncMock()
+        mock_repo.create_artifact_run = AsyncMock(return_value=run)
+        mock_repo.update_artifact_run = AsyncMock(return_value=run)
+
+        mock_runner = AsyncMock()
+        mock_runner.run = AsyncMock(side_effect=OpenCodeUnavailableError("binary not found"))
+
+        mock_parser = MagicMock()
+
+        orch = _make_orchestrator(mock_repo, mock_runner, mock_parser, tmp_path)
+
+        with pytest.raises(OpenCodeUnavailableError):
+            await orch.run_attachment_summary(
+                extracted_text="Attachment text.",
+                filename=None,
+                mime_type=None,
+                chat_id=-1001,
+                thread_id=None,
+                topic_slug="general",
+                requested_by_user_id=None,
+                trigger_message_id=1,
+            )
+
+        update_kwargs = mock_repo.update_artifact_run.call_args[1]
+        assert update_kwargs["status"] == "failed"
+        assert "binary not found" in update_kwargs["error_message"]
+
+    @pytest.mark.asyncio
+    async def test_attachment_summary_empty_text_fails_gracefully(self, tmp_path) -> None:
+        """Empty extracted text → ValueError before OpenCode call."""
+        run = ArtifactRun(id=1, run_type="attachment_summary", status="running", chat_id=-1001)
+        mock_repo = AsyncMock()
+        mock_repo.create_artifact_run = AsyncMock(return_value=run)
+        mock_repo.update_artifact_run = AsyncMock(return_value=run)
+
+        mock_runner = AsyncMock()
+        mock_parser = MagicMock()
+
+        orch = _make_orchestrator(mock_repo, mock_runner, mock_parser, tmp_path)
+
+        with pytest.raises(ValueError, match="empty"):
+            await orch.run_attachment_summary(
+                extracted_text="",
+                filename=None,
+                mime_type=None,
+                chat_id=-1001,
+                thread_id=None,
+                topic_slug="general",
+                requested_by_user_id=None,
+                trigger_message_id=1,
+            )
+
+        mock_runner.run.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_attachment_summary_rejects_too_long_text(self, tmp_path) -> None:
+        """If extracted text > 500,000 chars, raise ValueError with helpful message."""
+        run = ArtifactRun(id=1, run_type="attachment_summary", status="running", chat_id=-1001)
+        mock_repo = AsyncMock()
+        mock_repo.create_artifact_run = AsyncMock(return_value=run)
+        mock_repo.update_artifact_run = AsyncMock(return_value=run)
+
+        mock_runner = AsyncMock()
+        mock_parser = MagicMock()
+
+        orch = _make_orchestrator(mock_repo, mock_runner, mock_parser, tmp_path)
+
+        long_text = "x" * 500_001
+
+        with pytest.raises(ValueError, match="500,000"):
+            await orch.run_attachment_summary(
+                extracted_text=long_text,
+                filename=None,
+                mime_type=None,
+                chat_id=-1001,
+                thread_id=None,
+                topic_slug="general",
+                requested_by_user_id=None,
+                trigger_message_id=1,
+            )
+
+        mock_runner.run.assert_not_awaited()

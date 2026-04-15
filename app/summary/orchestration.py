@@ -311,3 +311,101 @@ class SummaryOrchestrator:
                 await db.commit()
         except Exception:
             logger.exception("Failed to update artifact_run status to failed")
+
+    async def run_attachment_summary(
+        self,
+        extracted_text: str,
+        filename: str | None,
+        mime_type: str | None,
+        chat_id: int,
+        thread_id: int | None,
+        topic_slug: str,
+        requested_by_user_id: int | None,
+        trigger_message_id: int,
+    ) -> dict:
+        """Summarize a single attachment's extracted text.
+
+        Returns dict with:
+        - artifact_path: str
+        - status: str
+        """
+        # Validate extracted text
+        if not extracted_text or not extracted_text.strip():
+            raise ValueError("Extracted text is empty. Cannot summarize an empty attachment.")
+        if len(extracted_text) > 500_000:
+            raise ValueError(
+                f"Extracted text exceeds 500,000 character limit "
+                f"(got {len(extracted_text)} characters). "
+                f"Please use a smaller attachment or split it into parts."
+            )
+
+        run_id: int | None = None
+        artifact_path: str | None = None
+
+        try:
+            # Step 1: Create artifact_run record
+            async with self.session_factory() as db:
+                run = await self.repository.create_artifact_run(
+                    db,
+                    {
+                        "run_type": "attachment_summary",
+                        "status": "running",
+                        "chat_id": chat_id,
+                        "message_thread_id": thread_id,
+                        "requested_by_user_id": requested_by_user_id,
+                        "trigger_message_id": trigger_message_id,
+                        "topic_slug": topic_slug,
+                    },
+                )
+                run_id = run.id
+                await db.commit()
+
+            # Step 2: Build prompt and call OpenCode
+            prompt = self.prompt_builder.build_attachment_prompt(
+                extracted_text, filename, mime_type
+            )
+            raw_output = await self.opencode_runner.run(prompt)
+
+            # Step 3: Parse result
+            summary = self.result_parser.parse(raw_output)
+
+            # Step 4: Write artifact (not topic-scoped)
+            timestamp = datetime.now(UTC)
+            artifact_path = self.artifact_writer.artifacts_dir / (
+                f"summary-attachment-{timestamp.strftime('%Y%m%d-%H%M%S')}.md"
+            )
+            self.artifact_writer.artifacts_dir.mkdir(parents=True, exist_ok=True)
+            artifact_path.write_text(summary, encoding="utf-8")
+            artifact_path = str(artifact_path)
+
+            # Step 5: Update artifact_run to completed
+            async with self.session_factory() as db:
+                await self.repository.update_artifact_run(
+                    db,
+                    run_id,
+                    status="completed",
+                    artifact_path=artifact_path,
+                    completed_at=datetime.now(UTC),
+                )
+                await db.commit()
+
+            logger.info(
+                "run_type=attachment_summary run_id=%s chat_id=%s thread_id=%s "
+                "status=completed artifact_path=%s",
+                run_id,
+                chat_id,
+                thread_id,
+                artifact_path,
+            )
+
+            return {"artifact_path": artifact_path, "status": "completed"}
+
+        except OpenCodeError as e:
+            logger.exception("OpenCode error during attachment_summary run_id=%s", run_id)
+            await self._mark_run_failed(run_id, str(e))
+            raise
+
+        except Exception as e:
+            logger.exception("Attachment summary failed for run_id=%s", run_id)
+            await self._mark_run_failed(run_id, str(e))
+            raise

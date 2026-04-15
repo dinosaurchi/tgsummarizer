@@ -39,6 +39,13 @@ class BotRunner:
         self.bot_username: str | None = None
         self._shutdown_requested = False
 
+    @property
+    def _bot(self):
+        """Expose the Telegram bot after application is initialized."""
+        if self.application is None:
+            raise RuntimeError("Bot not available before start() is called")
+        return self.application.bot
+
     def _build_application(self) -> Application:
         """Build and configure the Telegram Application."""
         return ApplicationBuilder().token(self.settings.telegram_bot_token).build()
@@ -55,7 +62,10 @@ class BotRunner:
         from telegram import Update
         from telegram.ext import TypeHandler
 
-        self.application.add_handler(TypeHandler(Update, self.update_router.handle_update))
+        # Capture the handler reference before registration to ensure
+        # the router is properly set at this point
+        update_router = self.update_router
+        self.application.add_handler(TypeHandler(Update, update_router.handle_update))
 
         # Register error handler for unhandled exceptions in the polling loop
         self.application.add_error_handler(self._error_handler)

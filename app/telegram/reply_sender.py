@@ -135,6 +135,56 @@ class ReplySender:
             )
         return doc.message_id
 
+    async def send_attachment_summary_reply(
+        self,
+        chat_id: int,
+        reply_to_message_id: int,
+        artifact_path: str,
+        filename: str | None,
+        mime_type: str | None,
+    ) -> int:
+        """Send attachment summary result as a document reply with caption.
+
+        Returns the sent message ID.
+        """
+        caption = "\U0001f4dd Attachment summary"
+        if filename:
+            caption += f": {filename}"
+        if mime_type:
+            caption += f" ({mime_type})"
+
+        with open(artifact_path, "rb") as f:
+            doc = await self.bot.send_document(
+                chat_id=chat_id,
+                document=f,
+                caption=caption,
+                reply_to_message_id=reply_to_message_id,
+            )
+        return doc.message_id
+
+    async def send_attachment_unsupported_reply(
+        self,
+        chat_id: int,
+        reply_to_message_id: int,
+        filename: str | None,
+    ) -> int:
+        """Send an 'unsupported attachment type' reply."""
+        text = (
+            "\u274c Sorry, I can't summarize this type of attachment.\n\n"
+            "Supported types:\n"
+            "  \u2022 Images (photos, screenshots)\n"
+            "  \u2022 Text files (.txt, .md, .csv, .json, .log)\n"
+            "  \u2022 PDF documents\n\n"
+            "If you believe this is an error, please try with a supported file type."
+            + (f"\n\nFilename: `{filename}`" if filename else "")
+        )
+        msg = await self.bot.send_message(
+            chat_id=chat_id,
+            text=text,
+            reply_to_message_id=reply_to_message_id,
+        )
+        return msg.message_id
+
     async def send_error_reply(
         self, chat_id: int, reply_to_message_id: int, error_message: str
     ) -> int:

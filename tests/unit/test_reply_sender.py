@@ -236,3 +236,68 @@ class TestReplySender:
         assert "Your export is ready" in text
         # Should NOT have ISO format with "T"
         assert "T" not in text
+
+    @pytest.mark.asyncio
+    async def test_send_attachment_summary_reply_sends_document(self, tmp_path) -> None:
+        """Test that send_attachment_summary_reply calls bot.send_document with correct args."""
+        artifact_path = tmp_path / "test-attachment.md"
+        artifact_path.write_text("attachment content", encoding="utf-8")
+
+        self.bot.send_document.return_value = MagicMock(message_id=600)
+
+        msg_id = await self.sender.send_attachment_summary_reply(
+            chat_id=-1001,
+            reply_to_message_id=42,
+            artifact_path=str(artifact_path),
+            filename="report.txt",
+            mime_type="text/plain",
+        )
+        assert msg_id == 600
+        assert self.bot.send_document.await_count == 1
+
+        call_args = self.bot.send_document.call_args
+        assert call_args.kwargs["chat_id"] == -1001
+        assert call_args.kwargs["reply_to_message_id"] == 42
+        assert "caption" in call_args.kwargs
+
+    @pytest.mark.asyncio
+    async def test_send_attachment_summary_reply_includes_filename_in_caption(
+        self, tmp_path
+    ) -> None:
+        """Test that the caption includes the filename when provided."""
+        artifact_path = tmp_path / "test-attachment.md"
+        artifact_path.write_text("attachment content", encoding="utf-8")
+
+        self.bot.send_document.return_value = MagicMock(message_id=601)
+
+        await self.sender.send_attachment_summary_reply(
+            chat_id=-1001,
+            reply_to_message_id=42,
+            artifact_path=str(artifact_path),
+            filename="my_report.txt",
+            mime_type="text/plain",
+        )
+
+        call_args = self.bot.send_document.call_args
+        caption = call_args.kwargs["caption"]
+        assert "my_report.txt" in caption
+
+    @pytest.mark.asyncio
+    async def test_send_attachment_unsupported_reply_formats_correctly(self) -> None:
+        """Test that the unsupported attachment reply lists all supported types."""
+        self.bot.send_message.return_value = MagicMock(message_id=700)
+
+        msg_id = await self.sender.send_attachment_unsupported_reply(
+            chat_id=-1001,
+            reply_to_message_id=42,
+            filename="video.mp4",
+        )
+        assert msg_id == 700
+
+        call_args = self.bot.send_message.call_args
+        text = call_args.kwargs["text"]
+        assert "can't summarize" in text
+        assert "Images" in text or "photos" in text or "screenshots" in text
+        assert "Text files" in text
+        assert ".txt" in text or ".md" in text
+        assert "PDF" in text

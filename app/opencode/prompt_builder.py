@@ -64,3 +64,22 @@ class PromptBuilder:
             f"All files, links, or resources referenced.\n\n"
             f"CHUNK SUMMARIES:\n{combined}"
         )
+
+    def build_attachment_prompt(
+        self, extracted_text: str, filename: str | None, mime_type: str | None
+    ) -> str:
+        """Build prompt for summarizing a single attachment's extracted text."""
+        kind_label = mime_type or filename or "attachment"
+        return (
+            f"You are a professional document summarizer. "
+            f"Summarize the content of the following {kind_label}.\n\n"
+            f"IMPORTANT: Output your summary in English only.\n\n"
+            f"If the content is not meaningful to summarize (e.g. code, logs), "
+            f"provide a concise overview of what the document contains.\n\n"
+            f"Structure your response with these sections:\n"
+            f"## Overview\nBrief description of what this document is.\n\n"
+            f"## Key Content\nMain points or information in the document.\n\n"
+            f"## Summary\nConcise summary of the document's purpose and content.\n\n"
+            f"## Notes\nAny notable observations or caveats about the content.\n\n"
+            f"CONTENT:\n{extracted_text}"
+        )
