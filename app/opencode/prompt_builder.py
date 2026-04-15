@@ -83,3 +83,20 @@ class PromptBuilder:
             f"## Notes\nAny notable observations or caveats about the content.\n\n"
             f"CONTENT:\n{extracted_text}"
         )
+
+    def build_text_message_prompt(self, message_text: str, sender_name: str | None = None) -> str:
+        """Build prompt for summarizing a single text message."""
+        sender_prefix = f"from {sender_name}" if sender_name else "this message"
+        return (
+            f"You are a professional document summarizer. "
+            f"Summarize the following message {sender_prefix}.\n\n"
+            f"IMPORTANT: Output your summary in English only.\n\n"
+            f"If the content is not meaningful to summarize, "
+            f"provide a concise overview.\n\n"
+            f"Structure your response with these sections:\n"
+            f"## Overview\nBrief description of the message.\n\n"
+            f"## Key Points\nMain points or information in the message.\n\n"
+            f"## Summary\nConcise summary.\n\n"
+            f"## Notes\nAny notable observations.\n\n"
+            f"MESSAGE:\n{message_text}"
+        )

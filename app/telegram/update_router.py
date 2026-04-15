@@ -205,6 +205,11 @@ class UpdateRouter:
                         media_filename,
                     )
                     return
+
+                # Check for reply-to-text-message with no time range
+                if parsed.time_range is None:
+                    await self._handle_text_message_summary(message, scope, reply_to_message)
+                    return
             # No reply-to-attachment → fall through to existing handler
             await self._handle_summarize(message, scope, resolved_range)
 
@@ -541,6 +546,127 @@ class UpdateRouter:
                 )
             except Exception:
                 logger.exception("Error sending attachment summary failure reply")
+        finally:
+            if typing_indicator is not None:
+                await typing_indicator.stop()
+            if self.run_lock is not None:
+                self.run_lock.release(scope.chat_id, scope.thread_id)
+
+    async def _handle_text_message_summary(
+        self,
+        message: dict,
+        scope,
+        reply_to_message: dict,
+    ) -> None:
+        """Handle a summarize command that replies to a plain text message with no time range."""
+        assert self.reply_sender is not None
+        typing_indicator: _TypingIndicator | None = None
+
+        # Check concurrency lock
+        if self.run_lock is not None and not self.run_lock.acquire(scope.chat_id, scope.thread_id):
+            try:
+                await self.reply_sender.send_already_running_reply(
+                    chat_id=scope.chat_id,
+                    reply_to_message_id=message["message_id"],
+                )
+            except Exception:
+                logger.exception("Error sending already-running reply")
+            return
+
+        self.runtime_state.mark_summary_requested()
+
+        if self.summary_orchestrator is None:
+            await self.reply_sender.send_error_reply(
+                chat_id=scope.chat_id,
+                reply_to_message_id=message["message_id"],
+                error_message="Summarization is not available (OpenCode not configured).",
+            )
+            if self.run_lock is not None:
+                self.run_lock.release(scope.chat_id, scope.thread_id)
+            return
+
+        from_user = message.get("from")
+        user_id = from_user.get("id") if from_user else None
+
+        # Extract text from reply_to_message
+        message_text = reply_to_message.get("text")
+        if not message_text:
+            await self.reply_sender.send_error_reply(
+                chat_id=scope.chat_id,
+                reply_to_message_id=message["message_id"],
+                error_message="The replied message has no text content to summarize.",
+            )
+            if self.run_lock is not None:
+                self.run_lock.release(scope.chat_id, scope.thread_id)
+            return
+
+        # Extract sender name from reply_to_message
+        from_info = reply_to_message.get("from", {})
+        sender_name = from_info.get("first_name") or from_info.get("username")
+
+        logger.info(
+            "run_type=text_message_summary chat_id=%s thread_id=%s topic=%s status=running",
+            scope.chat_id,
+            scope.thread_id,
+            scope.topic_slug,
+        )
+        t0 = time.monotonic()
+
+        try:
+            typing_indicator = await self.reply_sender.start_typing_indicator(
+                chat_id=scope.chat_id,
+                message_thread_id=_message_thread_id(message),
+            )
+
+            # Run text message summary
+            result = await self.summary_orchestrator.run_text_message_summary(
+                message_text=message_text,
+                sender_name=sender_name,
+                chat_id=scope.chat_id,
+                thread_id=scope.thread_id,
+                topic_slug=scope.topic_slug,
+                requested_by_user_id=user_id,
+                trigger_message_id=message["message_id"],
+            )
+
+            # Send reply
+            await self.reply_sender.send_text_message_summary_reply(
+                chat_id=scope.chat_id,
+                reply_to_message_id=message["message_id"],
+                artifact_path=result["artifact_path"],
+            )
+
+            # Update runtime state
+            self.runtime_state.mark_summary_success()
+
+            elapsed = time.monotonic() - t0
+            logger.info(
+                "run_type=text_message_summary chat_id=%s thread_id=%s topic=%s "
+                "status=completed duration=%.2fs",
+                scope.chat_id,
+                scope.thread_id,
+                scope.topic_slug,
+                elapsed,
+            )
+        except Exception as e:
+            elapsed = time.monotonic() - t0
+            logger.exception(
+                "run_type=text_message_summary chat_id=%s thread_id=%s topic=%s "
+                "status=failed duration=%.2fs error=%s",
+                scope.chat_id,
+                scope.thread_id,
+                scope.topic_slug,
+                elapsed,
+                e,
+            )
+            try:
+                await self.reply_sender.send_error_reply(
+                    chat_id=scope.chat_id,
+                    reply_to_message_id=message["message_id"],
+                    error_message=str(e),
+                )
+            except Exception:
+                logger.exception("Error sending text message summary failure reply")
         finally:
             if typing_indicator is not None:
                 await typing_indicator.stop()

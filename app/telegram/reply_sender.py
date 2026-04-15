@@ -162,6 +162,23 @@ class ReplySender:
             )
         return doc.message_id
 
+    async def send_text_message_summary_reply(
+        self,
+        chat_id: int,
+        reply_to_message_id: int,
+        artifact_path: str,
+    ) -> int:
+        """Send text message summary result as document."""
+        text = "\U0001f4dd Here's the summary of the message.\n(Powered by OpenCode)"
+        with open(artifact_path, "rb") as f:
+            doc = await self.bot.send_document(
+                chat_id=chat_id,
+                document=f,
+                caption=text,
+                reply_to_message_id=reply_to_message_id,
+            )
+        return doc.message_id
+
     async def send_attachment_unsupported_reply(
         self,
         chat_id: int,

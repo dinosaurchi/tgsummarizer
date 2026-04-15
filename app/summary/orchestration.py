@@ -409,3 +409,96 @@ class SummaryOrchestrator:
             logger.exception("Attachment summary failed for run_id=%s", run_id)
             await self._mark_run_failed(run_id, str(e))
             raise
+
+    async def run_text_message_summary(
+        self,
+        message_text: str,
+        sender_name: str | None,
+        chat_id: int,
+        thread_id: int | None,
+        topic_slug: str,
+        requested_by_user_id: int | None,
+        trigger_message_id: int,
+    ) -> dict:
+        """Summarize a single text message.
+
+        Returns dict with:
+        - artifact_path: str
+        - status: str
+        """
+        # Validate
+        if not message_text or not message_text.strip():
+            raise ValueError("Cannot summarize empty message")
+
+        text_len = len(message_text)
+        if text_len > 500_000:
+            raise ValueError(f"Message too long ({text_len} chars). Maximum is 500,000.")
+
+        run_id: int | None = None
+        artifact_path: str | None = None
+
+        try:
+            # Step 1: Create artifact_run record
+            async with self.session_factory() as db:
+                run = await self.repository.create_artifact_run(
+                    db,
+                    {
+                        "run_type": "text_message_summary",
+                        "status": "running",
+                        "chat_id": chat_id,
+                        "message_thread_id": thread_id,
+                        "requested_by_user_id": requested_by_user_id,
+                        "trigger_message_id": trigger_message_id,
+                        "topic_slug": topic_slug,
+                    },
+                )
+                run_id = run.id
+                await db.commit()
+
+            # Step 2: Build prompt and call OpenCode
+            prompt = self.prompt_builder.build_text_message_prompt(message_text, sender_name)
+            raw_output = await self.opencode_runner.run(prompt)
+
+            # Step 3: Parse result
+            summary = self.result_parser.parse(raw_output)
+
+            # Step 4: Write artifact
+            timestamp = datetime.now(UTC)
+            artifact_path = self.artifact_writer.artifacts_dir / (
+                f"summary-textmsg-{timestamp.strftime('%Y%m%d-%H%M%S')}.md"
+            )
+            self.artifact_writer.artifacts_dir.mkdir(parents=True, exist_ok=True)
+            artifact_path.write_text(summary, encoding="utf-8")
+            artifact_path = str(artifact_path)
+
+            # Step 5: Update artifact_run to completed
+            async with self.session_factory() as db:
+                await self.repository.update_artifact_run(
+                    db,
+                    run_id,
+                    status="completed",
+                    artifact_path=artifact_path,
+                    completed_at=datetime.now(UTC),
+                )
+                await db.commit()
+
+            logger.info(
+                "run_type=text_message_summary run_id=%s chat_id=%s thread_id=%s "
+                "status=completed artifact_path=%s",
+                run_id,
+                chat_id,
+                thread_id,
+                artifact_path,
+            )
+
+            return {"artifact_path": artifact_path, "status": "completed"}
+
+        except OpenCodeError as e:
+            logger.exception("OpenCode error during text_message_summary run_id=%s", run_id)
+            await self._mark_run_failed(run_id, str(e))
+            raise
+
+        except Exception as e:
+            logger.exception("Text message summary failed for run_id=%s", run_id)
+            await self._mark_run_failed(run_id, str(e))
+            raise

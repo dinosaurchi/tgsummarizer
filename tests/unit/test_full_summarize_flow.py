@@ -645,3 +645,181 @@ class TestAttachmentSummary:
             )
 
         mock_runner.run.assert_not_awaited()
+
+
+class TestTextMessageSummary:
+    """Tests for run_text_message_summary method."""
+
+    @pytest.mark.asyncio
+    async def test_text_message_summary_creates_artifact_run_with_correct_type(
+        self, tmp_path
+    ) -> None:
+        """Verify artifact_run is created with run_type='text_message_summary'."""
+        run = ArtifactRun(id=1, run_type="text_message_summary", status="running", chat_id=-1001)
+        mock_repo = AsyncMock()
+        mock_repo.create_artifact_run = AsyncMock(return_value=run)
+        mock_repo.update_artifact_run = AsyncMock(return_value=run)
+
+        mock_runner = AsyncMock()
+        mock_runner.run = AsyncMock(return_value='{"text": "Message summary"}')
+
+        mock_parser = MagicMock()
+        mock_parser.parse = MagicMock(return_value="Message summary")
+
+        orch = _make_orchestrator(mock_repo, mock_runner, mock_parser, tmp_path)
+
+        await orch.run_text_message_summary(
+            message_text="This is a message to summarize.",
+            sender_name="Bob",
+            chat_id=-1001,
+            thread_id=None,
+            topic_slug="general",
+            requested_by_user_id=999,
+            trigger_message_id=42,
+        )
+
+        create_kwargs = mock_repo.create_artifact_run.call_args[0][1]
+        assert create_kwargs["run_type"] == "text_message_summary"
+
+    @pytest.mark.asyncio
+    async def test_text_message_summary_calls_opencode_once(self, tmp_path) -> None:
+        """No chunking/merging needed - OpenCode should be called exactly once."""
+        run = ArtifactRun(id=1, run_type="text_message_summary", status="running", chat_id=-1001)
+        mock_repo = AsyncMock()
+        mock_repo.create_artifact_run = AsyncMock(return_value=run)
+        mock_repo.update_artifact_run = AsyncMock(return_value=run)
+
+        mock_runner = AsyncMock()
+        mock_runner.run = AsyncMock(return_value='{"text": "Summary"}')
+
+        mock_parser = MagicMock()
+        mock_parser.parse = MagicMock(return_value="Summary")
+
+        orch = _make_orchestrator(mock_repo, mock_runner, mock_parser, tmp_path)
+
+        await orch.run_text_message_summary(
+            message_text="Message text here.",
+            sender_name=None,
+            chat_id=-1001,
+            thread_id=None,
+            topic_slug="general",
+            requested_by_user_id=None,
+            trigger_message_id=1,
+        )
+
+        assert mock_runner.run.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_text_message_summary_writes_correct_artifact(self, tmp_path) -> None:
+        """File name starts with summary-textmsg-."""
+        run = ArtifactRun(id=1, run_type="text_message_summary", status="running", chat_id=-1001)
+        mock_repo = AsyncMock()
+        mock_repo.create_artifact_run = AsyncMock(return_value=run)
+        mock_repo.update_artifact_run = AsyncMock(return_value=run)
+
+        mock_runner = AsyncMock()
+        mock_runner.run = AsyncMock(return_value='{"text": "Message summary content"}')
+
+        mock_parser = MagicMock()
+        mock_parser.parse = MagicMock(return_value="Message summary content")
+
+        orch = _make_orchestrator(mock_repo, mock_runner, mock_parser, tmp_path)
+
+        result = await orch.run_text_message_summary(
+            message_text="Some message content.",
+            sender_name="Alice",
+            chat_id=-1001,
+            thread_id=None,
+            topic_slug="general",
+            requested_by_user_id=None,
+            trigger_message_id=1,
+        )
+
+        import os
+
+        assert os.path.basename(result["artifact_path"]).startswith("summary-textmsg-")
+        assert os.path.exists(result["artifact_path"])
+
+    @pytest.mark.asyncio
+    async def test_text_message_summary_marks_completed_on_success(self, tmp_path) -> None:
+        """artifact_run.status == 'completed' after successful summary."""
+        run = ArtifactRun(id=1, run_type="text_message_summary", status="running", chat_id=-1001)
+        mock_repo = AsyncMock()
+        mock_repo.create_artifact_run = AsyncMock(return_value=run)
+        mock_repo.update_artifact_run = AsyncMock(return_value=run)
+
+        mock_runner = AsyncMock()
+        mock_runner.run = AsyncMock(return_value='{"text": "Summary"}')
+
+        mock_parser = MagicMock()
+        mock_parser.parse = MagicMock(return_value="Summary")
+
+        orch = _make_orchestrator(mock_repo, mock_runner, mock_parser, tmp_path)
+
+        await orch.run_text_message_summary(
+            message_text="Message text.",
+            sender_name=None,
+            chat_id=-1001,
+            thread_id=None,
+            topic_slug="general",
+            requested_by_user_id=None,
+            trigger_message_id=1,
+        )
+
+        update_kwargs = mock_repo.update_artifact_run.call_args[1]
+        assert update_kwargs["status"] == "completed"
+        assert "artifact_path" in update_kwargs
+
+    @pytest.mark.asyncio
+    async def test_text_message_summary_empty_text_fails_gracefully(self, tmp_path) -> None:
+        """Empty message text → ValueError before OpenCode call."""
+        run = ArtifactRun(id=1, run_type="text_message_summary", status="running", chat_id=-1001)
+        mock_repo = AsyncMock()
+        mock_repo.create_artifact_run = AsyncMock(return_value=run)
+        mock_repo.update_artifact_run = AsyncMock(return_value=run)
+
+        mock_runner = AsyncMock()
+        mock_parser = MagicMock()
+
+        orch = _make_orchestrator(mock_repo, mock_runner, mock_parser, tmp_path)
+
+        with pytest.raises(ValueError, match="empty"):
+            await orch.run_text_message_summary(
+                message_text="",
+                sender_name=None,
+                chat_id=-1001,
+                thread_id=None,
+                topic_slug="general",
+                requested_by_user_id=None,
+                trigger_message_id=1,
+            )
+
+        mock_runner.run.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_text_message_summary_too_long_text_fails_gracefully(self, tmp_path) -> None:
+        """If message text > 500,000 chars, raise ValueError with helpful message."""
+        run = ArtifactRun(id=1, run_type="text_message_summary", status="running", chat_id=-1001)
+        mock_repo = AsyncMock()
+        mock_repo.create_artifact_run = AsyncMock(return_value=run)
+        mock_repo.update_artifact_run = AsyncMock(return_value=run)
+
+        mock_runner = AsyncMock()
+        mock_parser = MagicMock()
+
+        orch = _make_orchestrator(mock_repo, mock_runner, mock_parser, tmp_path)
+
+        long_text = "x" * 500_001
+
+        with pytest.raises(ValueError, match="500,000"):
+            await orch.run_text_message_summary(
+                message_text=long_text,
+                sender_name=None,
+                chat_id=-1001,
+                thread_id=None,
+                topic_slug="general",
+                requested_by_user_id=None,
+                trigger_message_id=1,
+            )
+
+        mock_runner.run.assert_not_awaited()

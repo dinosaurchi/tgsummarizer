@@ -138,3 +138,40 @@ class TestPromptBuilder:
             mime_type=None,
         )
         assert "English only" in prompt
+
+    # Text message prompt tests
+
+    def test_build_text_message_prompt_includes_message_text(self) -> None:
+        """Test text message prompt includes the message text."""
+        prompt = self.builder.build_text_message_prompt(
+            "Hello world this is a test message",
+            sender_name=None,
+        )
+        assert "Hello world this is a test message" in prompt
+
+    def test_build_text_message_prompt_includes_sender_name(self) -> None:
+        """Test text message prompt includes the sender name."""
+        prompt = self.builder.build_text_message_prompt(
+            "Some message",
+            sender_name="Alice",
+        )
+        assert "from Alice" in prompt
+
+    def test_build_text_message_prompt_includes_all_sections(self) -> None:
+        """Test text message prompt contains all 4 required sections."""
+        prompt = self.builder.build_text_message_prompt(
+            "Some text",
+            sender_name=None,
+        )
+        assert "## Overview" in prompt
+        assert "## Key Points" in prompt
+        assert "## Summary" in prompt
+        assert "## Notes" in prompt
+
+    def test_build_text_message_prompt_english_only(self) -> None:
+        """Test text message prompt specifies English output."""
+        prompt = self.builder.build_text_message_prompt(
+            "Some text",
+            sender_name=None,
+        )
+        assert "English only" in prompt
