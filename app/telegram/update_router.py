@@ -11,7 +11,8 @@ from app.ingestion.normalizer import normalize_update_type
 from app.runtime_state import RuntimeState
 from app.telegram.command_parser import CommandVerb, ParseError, parse_command
 from app.telegram.range_resolver import resolve_time_range
-from app.telegram.scope_resolver import resolve_scope
+from app.telegram.scope_resolver import ResolvedScope, resolve_scope, slugify_topic
+from app.telegram.topic_title_resolver import TopicTitleResolver
 
 if TYPE_CHECKING:
     from telegram import Update
@@ -20,9 +21,14 @@ if TYPE_CHECKING:
     from app.export.export_service import ExportService
     from app.runtime_state import RunLock
     from app.summary.orchestration import SummaryOrchestrator
-    from app.telegram.reply_sender import ReplySender
+    from app.telegram.reply_sender import ReplySender, _TypingIndicator
 
 logger = logging.getLogger(__name__)
+
+
+def _message_thread_id(message: dict) -> int | None:
+    """Extract message thread id if present."""
+    return message.get("message_thread_id")
 
 
 class UpdateRouter:
@@ -41,6 +47,7 @@ class UpdateRouter:
         summary_orchestrator: SummaryOrchestrator | None = None,
         run_lock: RunLock | None = None,
         timezone_name: str = "Asia/Ho_Chi_Minh",
+        topic_title_resolver: TopicTitleResolver | None = None,
     ) -> None:
         self.ingest_service = ingest_service
         self.runtime_state = runtime_state
@@ -48,6 +55,7 @@ class UpdateRouter:
         self.summary_orchestrator = summary_orchestrator
         self.run_lock = run_lock
         self.timezone_name = timezone_name
+        self.topic_title_resolver = topic_title_resolver or TopicTitleResolver()
         self.bot_username: str | None = None
         self.reply_sender: ReplySender | None = None
 
@@ -55,6 +63,23 @@ class UpdateRouter:
         """Configure bot username and reply sender after bot initialization."""
         self.bot_username = bot_username
         self.reply_sender = reply_sender
+
+    async def _enrich_topic_title(self, scope: ResolvedScope) -> ResolvedScope:
+        """Resolve real topic title when scope has a fallback thread-N slug."""
+        if scope.thread_id is None or not scope.topic_slug.startswith("thread-"):
+            return scope
+        if self.reply_sender is None:
+            return scope
+        title = await self.topic_title_resolver.resolve(
+            self.reply_sender.bot, scope.chat_id, scope.thread_id
+        )
+        if title:
+            return ResolvedScope(
+                chat_id=scope.chat_id,
+                thread_id=scope.thread_id,
+                topic_slug=slugify_topic(title),
+            )
+        return scope
 
     async def handle_update(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle a single incoming Telegram Update.
@@ -103,6 +128,10 @@ class UpdateRouter:
             parsed = parse_command(text, self.bot_username)
         except ParseError:
             try:
+                await self.reply_sender.acknowledge_message(
+                    chat_id=message["chat"]["id"],
+                    message_id=message["message_id"],
+                )
                 await self.reply_sender.send_invalid_command_reply(
                     chat_id=message["chat"]["id"],
                     reply_to_message_id=message["message_id"],
@@ -115,8 +144,14 @@ class UpdateRouter:
         if parsed is None:
             return  # not a command for this bot
 
+        await self.reply_sender.acknowledge_message(
+            chat_id=message["chat"]["id"],
+            message_id=message["message_id"],
+        )
+
         # Step 4: Resolve scope and time range
         scope = resolve_scope(update_dict)
+        scope = await self._enrich_topic_title(scope)
         resolved_range = resolve_time_range(parsed.time_range, self.timezone_name)
 
         # Step 5: Execute the command
@@ -137,6 +172,7 @@ class UpdateRouter:
 
         from_user = message.get("from")
         user_id = from_user.get("id") if from_user else None
+        typing_indicator: _TypingIndicator | None = None
 
         logger.info(
             "run_type=export chat_id=%s thread_id=%s topic=%s "
@@ -150,6 +186,10 @@ class UpdateRouter:
         t0 = time.monotonic()
 
         try:
+            typing_indicator = await self.reply_sender.start_typing_indicator(
+                chat_id=scope.chat_id,
+                message_thread_id=_message_thread_id(message),
+            )
             artifact_path, message_count = await self.export_service.run_export(
                 chat_id=scope.chat_id,
                 thread_id=scope.thread_id,
@@ -206,10 +246,14 @@ class UpdateRouter:
                 )
             except Exception:
                 logger.exception("Error sending export failure reply")
+        finally:
+            if typing_indicator is not None:
+                await typing_indicator.stop()
 
     async def _handle_summarize(self, message: dict, scope, resolved_range) -> None:
         """Handle a summarize command using the SummaryOrchestrator."""
         assert self.reply_sender is not None
+        typing_indicator: _TypingIndicator | None = None
 
         # Check concurrency lock
         if self.run_lock is not None and not self.run_lock.acquire(scope.chat_id, scope.thread_id):
@@ -249,6 +293,10 @@ class UpdateRouter:
         t0 = time.monotonic()
 
         try:
+            typing_indicator = await self.reply_sender.start_typing_indicator(
+                chat_id=scope.chat_id,
+                message_thread_id=_message_thread_id(message),
+            )
             result = await self.summary_orchestrator.run_summary(
                 chat_id=scope.chat_id,
                 thread_id=scope.thread_id,
@@ -310,5 +358,7 @@ class UpdateRouter:
             except Exception:
                 logger.exception("Error sending summary failure reply")
         finally:
+            if typing_indicator is not None:
+                await typing_indicator.stop()
             if self.run_lock is not None:
                 self.run_lock.release(scope.chat_id, scope.thread_id)

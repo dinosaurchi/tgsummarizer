@@ -10,6 +10,7 @@ import pytest
 
 from app.db.models import ArtifactRun, TelegramMessage
 from app.runtime_state import RunLock, RuntimeState
+from app.telegram.topic_title_resolver import TopicTitleResolver
 from app.telegram.update_router import UpdateRouter
 
 
@@ -106,6 +107,10 @@ def _make_mock_summary_orchestrator(tmp_path, run_id=1):
 def _make_mock_reply_sender():
     """Create a mock ReplySender."""
     sender = MagicMock()
+    typing_indicator = MagicMock()
+    typing_indicator.stop = AsyncMock()
+    sender.acknowledge_message = AsyncMock()
+    sender.start_typing_indicator = AsyncMock(return_value=typing_indicator)
     sender.send_text_reply = AsyncMock(return_value=100)
     sender.send_export_reply = AsyncMock(return_value=101)
     sender.send_summary_reply = AsyncMock(return_value=102)
@@ -169,6 +174,16 @@ class TestExportFlow:
 
         # Export reply should be sent
         router.reply_sender.send_export_reply.assert_awaited_once()
+        router.reply_sender.acknowledge_message.assert_awaited_once_with(
+            chat_id=-1001,
+            message_id=42,
+        )
+        router.reply_sender.start_typing_indicator.assert_awaited_once_with(
+            chat_id=-1001,
+            message_thread_id=None,
+        )
+        indicator = router.reply_sender.start_typing_indicator.return_value
+        indicator.stop.assert_awaited_once()
 
         # Runtime state should be updated
         assert router.runtime_state.latest_export_success_timestamp is not None
@@ -184,6 +199,10 @@ class TestExportFlow:
         update = _make_mock_update("@testbot export 2h")
         await router.handle_update(update, MagicMock())
 
+        router.reply_sender.acknowledge_message.assert_awaited_once_with(
+            chat_id=-1001,
+            message_id=42,
+        )
         router.reply_sender.send_error_reply.assert_awaited_once()
         call_args = router.reply_sender.send_error_reply.call_args
         assert "DB connection failed" in call_args.kwargs["error_message"]
@@ -209,6 +228,16 @@ class TestSummarizeFlow:
 
         # Summary reply should be sent
         router.reply_sender.send_summary_reply.assert_awaited_once()
+        router.reply_sender.acknowledge_message.assert_awaited_once_with(
+            chat_id=-1001,
+            message_id=42,
+        )
+        router.reply_sender.start_typing_indicator.assert_awaited_once_with(
+            chat_id=-1001,
+            message_thread_id=None,
+        )
+        indicator = router.reply_sender.start_typing_indicator.return_value
+        indicator.stop.assert_awaited_once()
 
         # Runtime state should be updated
         assert router.runtime_state.latest_summary_request_timestamp is not None
@@ -233,12 +262,19 @@ class TestSummarizeFlow:
         update = _make_mock_update("@testbot summarize today")
         await router.handle_update(update, MagicMock())
 
+        router.reply_sender.acknowledge_message.assert_awaited_once_with(
+            chat_id=-1001,
+            message_id=42,
+        )
         router.reply_sender.send_error_reply.assert_awaited_once()
         call_args = router.reply_sender.send_error_reply.call_args
         assert "No messages found" in call_args.kwargs["error_message"]
 
         # Lock should be released even on error
         assert not run_lock._active
+
+        indicator = router.reply_sender.start_typing_indicator.return_value
+        indicator.stop.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_concurrency_guard_rejects_second_summarize(self, tmp_path) -> None:
@@ -279,6 +315,15 @@ class TestSummarizeFlow:
 
         # The second request should have received an "already running" reply
         router.reply_sender.send_already_running_reply.assert_awaited_once()
+        router.reply_sender.acknowledge_message.assert_any_await(
+            chat_id=-1001,
+            message_id=42,
+        )
+        assert router.reply_sender.acknowledge_message.await_count == 2
+        router.reply_sender.start_typing_indicator.assert_awaited_once_with(
+            chat_id=-1001,
+            message_thread_id=None,
+        )
 
         # Let the first one complete
         continue_event.set()
@@ -293,6 +338,10 @@ class TestInvalidCommand:
         update = _make_mock_update("@testbot badcommand today")
         await router.handle_update(update, MagicMock())
 
+        router.reply_sender.acknowledge_message.assert_awaited_once_with(
+            chat_id=-1001,
+            message_id=42,
+        )
         router.reply_sender.send_invalid_command_reply.assert_awaited_once()
         call_args = router.reply_sender.send_invalid_command_reply.call_args
         assert call_args.kwargs["bot_username"] == "testbot"
@@ -350,3 +399,95 @@ class TestRuntimeStateUpdates:
 
         assert state.latest_summary_request_timestamp is not None
         assert state.latest_summary_success_timestamp is not None
+
+
+class TestTopicTitleEnrichment:
+    @pytest.mark.asyncio
+    async def test_topic_title_resolved_from_api(self, tmp_path) -> None:
+        """Test that a thread-N slug gets replaced with the real topic name."""
+        mock_orch = _make_mock_summary_orchestrator(tmp_path)
+        resolver = TopicTitleResolver()
+        resolver.put(chat_id=-1001, thread_id=7, title="Backend Bugs")
+
+        router = _make_router(summary_orchestrator=mock_orch)
+        router.topic_title_resolver = resolver
+
+        update = MagicMock()
+        update.update_id = 1
+        update.to_dict.return_value = {
+            "update_id": 1,
+            "message": {
+                "message_id": 42,
+                "chat": {"id": -1001, "title": "Test Group"},
+                "from": {"id": 999, "username": "alice", "first_name": "Alice"},
+                "date": 1744636800,
+                "text": "@testbot summarize today",
+                "message_thread_id": 7,
+            },
+        }
+
+        await router.handle_update(update, MagicMock())
+
+        mock_orch.run_summary.assert_awaited_once()
+        call_kwargs = mock_orch.run_summary.call_args[1]
+        assert call_kwargs["topic_slug"] == "backend-bugs"
+
+    @pytest.mark.asyncio
+    async def test_topic_title_uses_cache(self, tmp_path) -> None:
+        """Test that cached topic titles are used without API call."""
+        mock_orch = _make_mock_summary_orchestrator(tmp_path)
+        resolver = TopicTitleResolver()
+        resolver.put(chat_id=-1001, thread_id=7, title="General Discussion")
+
+        router = _make_router(summary_orchestrator=mock_orch)
+        router.topic_title_resolver = resolver
+
+        update = MagicMock()
+        update.update_id = 1
+        update.to_dict.return_value = {
+            "update_id": 1,
+            "message": {
+                "message_id": 42,
+                "chat": {"id": -1001, "title": "Test Group"},
+                "from": {"id": 999, "username": "alice", "first_name": "Alice"},
+                "date": 1744636800,
+                "text": "@testbot summarize today",
+                "message_thread_id": 7,
+            },
+        }
+
+        await router.handle_update(update, MagicMock())
+
+        mock_orch.run_summary.assert_awaited_once()
+        call_kwargs = mock_orch.run_summary.call_args[1]
+        assert call_kwargs["topic_slug"] == "general-discussion"
+
+    @pytest.mark.asyncio
+    async def test_no_enrichment_when_already_has_title(self, tmp_path) -> None:
+        """Test that topics with real titles are not enriched."""
+        mock_orch = _make_mock_summary_orchestrator(tmp_path)
+        resolver = TopicTitleResolver()
+
+        router = _make_router(summary_orchestrator=mock_orch)
+        router.topic_title_resolver = resolver
+
+        update = MagicMock()
+        update.update_id = 1
+        update.to_dict.return_value = {
+            "update_id": 1,
+            "message": {
+                "message_id": 42,
+                "chat": {"id": -1001, "title": "Test Group"},
+                "from": {"id": 999, "username": "alice", "first_name": "Alice"},
+                "date": 1744636800,
+                "text": "@testbot summarize today",
+                "message_thread_id": 7,
+                "thread_title": "Existing Topic",
+            },
+        }
+
+        await router.handle_update(update, MagicMock())
+
+        mock_orch.run_summary.assert_awaited_once()
+        call_kwargs = mock_orch.run_summary.call_args[1]
+        assert call_kwargs["topic_slug"] == "existing-topic"

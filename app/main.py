@@ -76,10 +76,12 @@ async def lifespan(_: FastAPI):
     from app.summary.chunk_planner import ChunkPlanner
     from app.summary.orchestration import SummaryOrchestrator
     from app.telegram.bot_runner import BotRunner
+    from app.telegram.topic_title_resolver import TopicTitleResolver
     from app.telegram.update_router import UpdateRouter
 
     repository = MessageRepository()
     edit_archive_service = EditArchiveService(repository=repository)
+    topic_title_resolver = TopicTitleResolver(session_factory=async_session_factory)
     ingest_service = IngestService(
         session_factory=async_session_factory,
         runtime_state=runtime_state,
@@ -126,6 +128,7 @@ async def lifespan(_: FastAPI):
         summary_orchestrator=summary_orchestrator,
         run_lock=run_lock,
         timezone_name=settings.tz,
+        topic_title_resolver=topic_title_resolver,
     )
     _bot_runner = BotRunner(settings, update_router, runtime_state=runtime_state)
 
