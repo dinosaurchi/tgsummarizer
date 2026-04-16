@@ -281,12 +281,14 @@ class SummaryOrchestrator:
             }
             for m in messages
         ]
+        url_contents = await self.transcript_renderer.fetch_url_contents(msg_dicts)
         transcript = self.transcript_renderer.render(
             messages=msg_dicts,
             chat_id=chat_id,
             topic=topic_slug,
             range_start=range_start,
             range_end=range_end,
+            url_contents=url_contents,
         )
 
         # Build prompt and call OpenCode

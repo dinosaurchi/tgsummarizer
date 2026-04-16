@@ -1,7 +1,57 @@
 from __future__ import annotations
 
+import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime
+from html.parser import HTMLParser
+
+logger = logging.getLogger(__name__)
+
+# Matches http(s) URLs
+_URL_RE = re.compile(r"https?://[^\s\]>\"')]+")
+
+# Skip these — no useful text content to fetch
+_SKIP_URL_PREFIXES = (
+    "https://t.me/",
+    "https://telegram.me/",
+)
+
+_TWITTER_PREFIXES = (
+    "https://x.com/",
+    "https://twitter.com/",
+)
+
+_MAX_URL_CONTENT_CHARS = 3000
+_FETCH_TIMEOUT_SECONDS = 8
+
+
+class _TextExtractor(HTMLParser):
+    """Minimal HTML → plain text extractor."""
+
+    _SKIP_TAGS = {"script", "style", "head", "noscript", "nav", "footer", "header"}
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._parts: list[str] = []
+        self._skip_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list) -> None:
+        if tag in self._SKIP_TAGS:
+            self._skip_depth += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self._SKIP_TAGS and self._skip_depth > 0:
+            self._skip_depth -= 1
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth == 0:
+            stripped = data.strip()
+            if stripped:
+                self._parts.append(stripped)
+
+    def get_text(self) -> str:
+        return " ".join(self._parts)
 
 
 @dataclass(frozen=True)
@@ -26,6 +76,86 @@ def render_markdown(*, title: str, lines: list[TranscriptLine]) -> str:
 class TranscriptRenderer:
     """Renders Telegram messages to markdown transcript format."""
 
+    async def fetch_url_contents(self, messages: list[dict]) -> dict[str, str]:
+        """Fetch text content of public URLs found in messages.
+
+        Returns a dict mapping URL → extracted text (capped at _MAX_URL_CONTENT_CHARS).
+        URLs that fail or are skipped are omitted from the result.
+        """
+        import httpx
+
+        urls: list[str] = []
+        seen: set[str] = set()
+        for msg in messages:
+            text = msg.get("text_content") or ""
+            for url in _URL_RE.findall(text):
+                if url not in seen and not url.startswith(_SKIP_URL_PREFIXES):
+                    seen.add(url)
+                    urls.append(url)
+
+        if not urls:
+            return {}
+
+        result: dict[str, str] = {}
+        async with httpx.AsyncClient(
+            timeout=_FETCH_TIMEOUT_SECONDS,
+            follow_redirects=True,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; TelegramSummaryBot/1.0)"},
+        ) as client:
+            for url in urls:
+                try:
+                    if url.startswith(_TWITTER_PREFIXES):
+                        text = await self._fetch_twitter_oembed(client, url)
+                    else:
+                        text = await self._fetch_html_content(client, url)
+                    if text:
+                        result[url] = text[:_MAX_URL_CONTENT_CHARS]
+                        logger.debug("Fetched URL content: %s (%d chars)", url, len(result[url]))
+                except Exception as e:
+                    logger.debug("Failed to fetch URL %s: %s", url, e)
+
+        return result
+
+    async def _fetch_twitter_oembed(self, client, url: str) -> str:
+        """Fetch tweet content via the oEmbed API."""
+        resp = await client.get(f"https://publish.twitter.com/oembed?url={url}")
+        resp.raise_for_status()
+        data = resp.json()
+        author = data.get("author_name", "")
+        # Extract text from the blockquote HTML
+        parser = _TextExtractor()
+        parser.feed(data.get("html", ""))
+        tweet_text = " ".join(parser.get_text().split())
+        if author and tweet_text:
+            return f"Tweet by {author}: {tweet_text}"
+        return tweet_text
+
+    async def _fetch_html_content(self, client, url: str) -> str:
+        """Fetch and extract text from an HTML page, with og:description fallback."""
+        resp = await client.get(url)
+        resp.raise_for_status()
+        content_type = resp.headers.get("content-type", "")
+        if "text/plain" in content_type:
+            return " ".join(resp.text.split())
+        if "text/html" not in content_type:
+            return ""
+        html = resp.text
+        # Try main body text extraction
+        parser = _TextExtractor()
+        parser.feed(html)
+        text = " ".join(parser.get_text().split())
+        if len(text) > 200:
+            return text
+        # Fallback: og:description + og:title
+        title_m = re.search(r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)', html)
+        desc_m = re.search(r'<meta[^>]+property=["\']og:description["\'][^>]+content=["\']([^"\']+)', html)
+        parts = []
+        if title_m:
+            parts.append(title_m.group(1))
+        if desc_m:
+            parts.append(desc_m.group(1))
+        return " — ".join(parts) if parts else text
+
     def render(
         self,
         messages: list[dict],
@@ -33,6 +163,7 @@ class TranscriptRenderer:
         topic: str | None,
         range_start: datetime,
         range_end: datetime,
+        url_contents: dict[str, str] | None = None,
     ) -> str:
         """Render messages to markdown transcript format.
 
@@ -76,6 +207,11 @@ class TranscriptRenderer:
                 if has_media and media_kind:
                     media_desc = media_filename or media_kind
                     output.append(f"[{ts_str}] {speaker}: [{media_kind}: {media_desc}]")
+                # Inline fetched content for any URLs in this message
+                if url_contents:
+                    for url in _URL_RE.findall(text):
+                        if url in url_contents:
+                            output.append(f"  [URL content from {url}]: {url_contents[url]}")
             elif has_media and media_kind:
                 media_desc = media_filename or media_kind
                 output.append(f"[{ts_str}] {speaker}: [{media_kind}: {media_desc}]")
