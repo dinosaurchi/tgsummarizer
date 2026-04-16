@@ -208,9 +208,7 @@ class UpdateRouter:
 
                 # Reply to a text-only message — summarize that message.
                 if reply_to_message.get("text"):
-                    await self._handle_text_message_summary(
-                        message, scope, reply_to_message
-                    )
+                    await self._handle_text_message_summary(message, scope, reply_to_message)
                     return
 
             # No reply (or reply has neither media nor text) — fall through to

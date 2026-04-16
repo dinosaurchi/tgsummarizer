@@ -188,9 +188,7 @@ async def test_summary_fetches_url_content() -> None:
     # The summary must reference content actually fetched from the URL.
     # example.com page text: "Example Domain — This domain is for use in
     # illustrative examples in documents."
-    assert any(
-        keyword in content.lower() for keyword in _PUBLIC_URL_KEYWORDS
-    ), (
+    assert any(keyword in content.lower() for keyword in _PUBLIC_URL_KEYWORDS), (
         f"Summary does not reference URL content from {_PUBLIC_URL}. "
         f"Expected one of {_PUBLIC_URL_KEYWORDS}.\nGot:\n{content}"
     )

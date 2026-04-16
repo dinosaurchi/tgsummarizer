@@ -388,9 +388,7 @@ class TestAttachmentSummaryRouting:
         summary_orchestrator.run_summary.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_reply_to_empty_message_falls_through_to_topic_summary(
-        self, tmp_path
-    ) -> None:
+    async def test_reply_to_empty_message_falls_through_to_topic_summary(self, tmp_path) -> None:
         """Reply to a message with no text and no media → time-range summary."""
         summary_orchestrator = _make_mock_summary_orchestrator(tmp_path)
         run_lock = _make_mock_run_lock()
