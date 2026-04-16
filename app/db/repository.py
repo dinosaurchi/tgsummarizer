@@ -34,7 +34,9 @@ class MessageRepository:
                 if hasattr(msg, key):
                     setattr(msg, key, value)
         else:
-            msg = TelegramMessage(**message_data)
+            # Filter message_data to only include fields that exist on the model
+            valid_fields = {k: v for k, v in message_data.items() if hasattr(TelegramMessage, k)}
+            msg = TelegramMessage(**valid_fields)
             db.add(msg)
 
         await db.flush()
