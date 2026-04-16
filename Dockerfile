@@ -8,6 +8,9 @@ WORKDIR /app
 # Install Python runtime and tzdata for the Telegram bot on top of the OpenCode base image.
 RUN apk add --no-cache python3 py3-pip tzdata
 
+# Install tesseract-ocr for OCR functionality (including English language data)
+RUN apk add --no-cache tesseract-ocr tesseract-ocr-data-eng
+
 # Install uv
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 

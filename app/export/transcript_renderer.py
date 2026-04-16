@@ -1,7 +1,14 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime
+
+logger = logging.getLogger(__name__)
+
+
+class _TextExtractor:
+    pass
 
 
 @dataclass(frozen=True)
@@ -79,7 +86,9 @@ class TranscriptRenderer:
             elif has_media and media_kind:
                 media_desc = media_filename or media_kind
                 output.append(f"[{ts_str}] {speaker}: [{media_kind}: {media_desc}]")
-            # If no text and no media, skip the message entirely
+
+            if text or (has_media and media_kind):
+                output.append("----")
 
         output.append("")
         return "\n".join(output)

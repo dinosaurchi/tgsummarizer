@@ -335,3 +335,83 @@ class TestNormalizeMessage:
         update = _make_message_update()
         result = normalize_message(update)
         assert result["thread_title"] is None
+
+    def test_reply_to_photo_extracts_file_id(self) -> None:
+        """Photo reply: check reply_to_has_media, kind='photo', and file_id."""
+        update = {
+            "update_id": 1,
+            "message": {
+                "message_id": 2,
+                "chat": {"id": -1001},
+                "from": {"id": 999, "first_name": "Alice"},
+                "date": 1744636800,
+                "text": "Nice!",
+                "reply_to_message": {
+                    "message_id": 1,
+                    "photo": [{"file_id": "small"}, {"file_id": "large_photo_id"}],
+                },
+            },
+        }
+        result = normalize_message(update)
+        assert result["reply_to_has_media"] is True
+        assert result["reply_to_media_kind"] == "photo"
+        assert result["reply_to_file_id"] == "large_photo_id"
+        assert result["reply_to_mime_type"] == "image/jpeg"
+
+    def test_reply_to_document_extracts_file_id_and_mime_type(self) -> None:
+        """Document reply → reply_to_media_kind='document', reply_to_file_id, reply_to_mime_type."""
+        update = {
+            "update_id": 1,
+            "message": {
+                "message_id": 2,
+                "chat": {"id": -1001},
+                "from": {"id": 999, "first_name": "Alice"},
+                "date": 1744636800,
+                "text": "Got it!",
+                "reply_to_message": {
+                    "message_id": 1,
+                    "document": {
+                        "file_id": "doc_abc123",
+                        "mime_type": "application/pdf",
+                        "file_name": "report.pdf",
+                    },
+                },
+            },
+        }
+        result = normalize_message(update)
+        assert result["reply_to_has_media"] is True
+        assert result["reply_to_media_kind"] == "document"
+        assert result["reply_to_file_id"] == "doc_abc123"
+        assert result["reply_to_mime_type"] == "application/pdf"
+
+    def test_reply_to_text_message_no_attachment_fields(self) -> None:
+        """Reply to plain text → reply_to_has_media=False."""
+        update = {
+            "update_id": 1,
+            "message": {
+                "message_id": 2,
+                "chat": {"id": -1001},
+                "from": {"id": 999, "first_name": "Alice"},
+                "date": 1744636800,
+                "text": "Agreed.",
+                "reply_to_message": {
+                    "message_id": 1,
+                    "text": "Plain text message",
+                },
+            },
+        }
+        result = normalize_message(update)
+        assert result["reply_to_has_media"] is False
+        assert result["reply_to_media_kind"] is None
+        assert result["reply_to_file_id"] is None
+        assert result["reply_to_mime_type"] is None
+
+    def test_no_reply_returns_none_fields(self) -> None:
+        """No reply_to_message → all reply_to_* fields are None."""
+        update = _make_message_update()
+        result = normalize_message(update)
+        assert result["reply_to_message_id"] is None
+        assert result["reply_to_has_media"] is False
+        assert result["reply_to_media_kind"] is None
+        assert result["reply_to_file_id"] is None
+        assert result["reply_to_mime_type"] is None

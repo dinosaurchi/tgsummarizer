@@ -23,7 +23,7 @@ class TimeRange:
 @dataclass
 class ParsedCommand:
     verb: CommandVerb
-    time_range: TimeRange
+    time_range: TimeRange | None
     original_text: str
 
     # Backward compatibility properties
@@ -130,18 +130,22 @@ def parse_command(text: str, bot_username: str) -> ParsedCommand | None:
     else:
         return None
 
-    # Parse after mention: verb range (no extra text)
+    # Parse after mention: verb [range]
     after = after_mention.strip()
     parts = after.split()
-    if len(parts) < 2:
+    if len(parts) == 0:
         raise ParseError(build_help_text(bot_username))
     if len(parts) > 3:
         raise ParseError(build_help_text(bot_username))
 
     verb_str = parts[0]
-    range_str = " ".join(parts[1:])
-
     verb = _parse_verb(verb_str)
+
+    if len(parts) == 1:
+        # Bare command with no time range
+        return ParsedCommand(verb=verb, time_range=None, original_text=text)
+
+    range_str = " ".join(parts[1:])
     time_range = _parse_range(range_str)
 
     return ParsedCommand(verb=verb, time_range=time_range, original_text=text)

@@ -347,10 +347,10 @@ class TestInvalidCommand:
         assert call_args.kwargs["bot_username"] == "testbot"
 
     @pytest.mark.asyncio
-    async def test_partial_command_sends_help(self) -> None:
-        """Test that partial commands (missing range) send the help text."""
+    async def test_unknown_command_sends_help(self) -> None:
+        """Test that unknown commands (unrecognized verb) send the help text."""
         router = _make_router()
-        update = _make_mock_update("@testbot summarize")
+        update = _make_mock_update("@testbot foobar")
         await router.handle_update(update, MagicMock())
 
         router.reply_sender.send_invalid_command_reply.assert_awaited_once()

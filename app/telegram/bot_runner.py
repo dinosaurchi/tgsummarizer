@@ -29,7 +29,7 @@ class BotRunner:
     def __init__(
         self,
         settings: Settings,
-        update_router: UpdateRouter,
+        update_router: UpdateRouter | None,
         runtime_state: RuntimeState | None = None,
     ) -> None:
         self.settings = settings
@@ -38,6 +38,13 @@ class BotRunner:
         self.application: Application | None = None
         self.bot_username: str | None = None
         self._shutdown_requested = False
+
+    @property
+    def _bot(self):
+        """Expose the Telegram bot after application is initialized."""
+        if self.application is None:
+            raise RuntimeError("Bot not available before start() is called")
+        return self.application.bot
 
     def _build_application(self) -> Application:
         """Build and configure the Telegram Application."""
@@ -51,11 +58,16 @@ class BotRunner:
         """
         self.application = self._build_application()
 
-        # Register the update router to handle all incoming updates
+        # Register the update router to handle all incoming updates.
+        # Uses a dynamic dispatch so update_router can be wired up after start().
         from telegram import Update
         from telegram.ext import TypeHandler
 
-        self.application.add_handler(TypeHandler(Update, self.update_router.handle_update))
+        async def _dispatch(update: Update, context) -> None:
+            if self.update_router is not None:
+                await self.update_router.handle_update(update, context)
+
+        self.application.add_handler(TypeHandler(Update, _dispatch))
 
         # Register error handler for unhandled exceptions in the polling loop
         self.application.add_error_handler(self._error_handler)
@@ -68,7 +80,8 @@ class BotRunner:
             if me.username:
                 self.bot_username = me.username
                 reply_sender = ReplySender(self.application.bot)
-                self.update_router.set_bot_username(self.bot_username, reply_sender)
+                if self.update_router is not None:
+                    self.update_router.set_bot_username(self.bot_username, reply_sender)
                 logger.info("Resolved bot username: @%s", self.bot_username)
             if self._runtime_state is not None:
                 self._runtime_state.bot_username = getattr(me, "username", None)
@@ -77,7 +90,7 @@ class BotRunner:
             logger.warning("Failed to resolve bot username via getMe", exc_info=True)
 
         await self.application.start()
-        await self.application.updater.start_polling(drop_pending_updates=True)
+        await self.application.updater.start_polling(drop_pending_updates=False)
 
         if self._runtime_state is not None:
             self._runtime_state.polling_active = True

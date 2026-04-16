@@ -53,6 +53,50 @@ def _detect_media(message: dict[str, Any]) -> tuple[bool, str | None, str | None
     return (False, None, None)
 
 
+def _detect_reply_media(
+    reply_to: dict[str, Any],
+) -> tuple[bool, str | None, str | None, str | None, str | None]:
+    """Detect media presence, kind, filename, file_id, and mime_type from a reply_to_message dict.
+
+    Returns (has_media, media_kind, media_filename, file_id, mime_type).
+    """
+    for kind in _MEDIA_FIELDS:
+        if kind not in reply_to or reply_to[kind] is None:
+            continue
+
+        filename: str | None = None
+        file_id: str | None = None
+        mime_type: str | None = None
+
+        media_obj = reply_to[kind]
+
+        if kind == "photo":
+            # Get largest photo size's file_id (last item in photo array)
+            if isinstance(media_obj, list) and len(media_obj) > 0:
+                largest = media_obj[-1]
+                if isinstance(largest, dict):
+                    file_id = largest.get("file_id")
+            elif isinstance(media_obj, dict):
+                file_id = media_obj.get("file_id")
+            # Telegram photo objects never carry mime_type; they are always JPEG
+            mime_type = "image/jpeg"
+            filename = "photo.jpg"
+        elif isinstance(media_obj, dict) and kind in (
+            "document",
+            "video",
+            "audio",
+            "voice",
+            "video_note",
+        ):
+            filename = media_obj.get("file_name")
+            file_id = media_obj.get("file_id")
+            mime_type = media_obj.get("mime_type")
+
+        return (True, kind, filename, file_id, mime_type)
+
+    return (False, None, None, None, None)
+
+
 def normalize_message(update: dict[str, Any]) -> dict[str, Any]:
     """Extract structured message data from a Telegram Update dict.
 
@@ -75,6 +119,15 @@ def normalize_message(update: dict[str, Any]) -> dict[str, Any]:
         text_content = message.get("caption")
 
     has_media, media_kind, media_filename = _detect_media(message)
+
+    # Detect reply_to_message media
+    (
+        reply_to_has_media,
+        reply_to_media_kind,
+        reply_to_media_filename,
+        reply_to_file_id,
+        reply_to_mime_type,
+    ) = _detect_reply_media(reply_to)
 
     # Thread title from reply_to_message.forum_topic_created (for first message in a topic)
     thread_title: str | None = None
@@ -110,6 +163,12 @@ def normalize_message(update: dict[str, Any]) -> dict[str, Any]:
         "telegram_created_at": _ts_from_telegram(message.get("date")),
         "telegram_edited_at": _ts_from_telegram(message.get("edit_date")),
         "raw_json": message,
+        "reply_to_message_id": reply_to.get("message_id") if reply_to else None,
+        "reply_to_has_media": reply_to_has_media,
+        "reply_to_media_kind": reply_to_media_kind,
+        "reply_to_media_filename": reply_to_media_filename,
+        "reply_to_file_id": reply_to_file_id,
+        "reply_to_mime_type": reply_to_mime_type,
     }
 
 
