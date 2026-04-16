@@ -112,7 +112,7 @@ class AttachmentProcessor:
         try:
             async with asyncio.timeout(self.download_timeout):
                 downloaded = await self.bot.get_file(file_id)
-                await self.bot.download_file(downloaded.file_path, local_path)
+                await downloaded.download_to_drive(local_path)
         except TimeoutError as e:
             raise AttachmentDownloadError(
                 f"Timeout downloading file (>{self.download_timeout}s)"

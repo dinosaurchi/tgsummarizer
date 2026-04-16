@@ -78,6 +78,9 @@ def _detect_reply_media(
                     file_id = largest.get("file_id")
             elif isinstance(media_obj, dict):
                 file_id = media_obj.get("file_id")
+            # Telegram photo objects never carry mime_type; they are always JPEG
+            mime_type = "image/jpeg"
+            filename = "photo.jpg"
         elif isinstance(media_obj, dict) and kind in (
             "document",
             "video",
