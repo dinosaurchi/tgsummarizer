@@ -1,0 +1,7 @@
+# Default code owner for review requests
+* @dinosaurchi
+
+# Specific areas
+/docker-compose.yml @dinosaurchi
+/Dockerfile @dinosaurchi
+/.github/ @dinosaurchi
