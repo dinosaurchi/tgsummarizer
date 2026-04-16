@@ -29,7 +29,7 @@ class BotRunner:
     def __init__(
         self,
         settings: Settings,
-        update_router: UpdateRouter,
+        update_router: UpdateRouter | None,
         runtime_state: RuntimeState | None = None,
     ) -> None:
         self.settings = settings
@@ -65,7 +65,8 @@ class BotRunner:
         # Capture the handler reference before registration to ensure
         # the router is properly set at this point
         update_router = self.update_router
-        self.application.add_handler(TypeHandler(Update, update_router.handle_update))
+        if update_router is not None:
+            self.application.add_handler(TypeHandler(Update, update_router.handle_update))
 
         # Register error handler for unhandled exceptions in the polling loop
         self.application.add_error_handler(self._error_handler)
@@ -78,7 +79,8 @@ class BotRunner:
             if me.username:
                 self.bot_username = me.username
                 reply_sender = ReplySender(self.application.bot)
-                self.update_router.set_bot_username(self.bot_username, reply_sender)
+                if update_router is not None:
+                    update_router.set_bot_username(self.bot_username, reply_sender)
                 logger.info("Resolved bot username: @%s", self.bot_username)
             if self._runtime_state is not None:
                 self._runtime_state.bot_username = getattr(me, "username", None)
@@ -87,7 +89,7 @@ class BotRunner:
             logger.warning("Failed to resolve bot username via getMe", exc_info=True)
 
         await self.application.start()
-        await self.application.updater.start_polling(drop_pending_updates=True)
+        await self.application.updater.start_polling(drop_pending_updates=False)
 
         if self._runtime_state is not None:
             self._runtime_state.polling_active = True

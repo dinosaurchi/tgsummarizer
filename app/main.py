@@ -123,14 +123,7 @@ async def lifespan(_: FastAPI):
     )
 
     run_lock = RunLock()
-    update_router = UpdateRouter(
-        ingest_service=ingest_service,
-        runtime_state=runtime_state,
-        export_service=export_service,
-        summary_orchestrator=summary_orchestrator,
-        run_lock=run_lock,
-    )
-    _bot_runner = BotRunner(settings, update_router, runtime_state=runtime_state)
+    _bot_runner = BotRunner(settings, None, runtime_state=runtime_state)
 
     try:
         await _bot_runner.start()
@@ -148,8 +141,8 @@ async def lifespan(_: FastAPI):
         attachment_processor = None
 
     update_router = UpdateRouter(
-        ingest_service,
-        runtime_state,
+        ingest_service=ingest_service,
+        runtime_state=runtime_state,
         export_service=export_service,
         summary_orchestrator=summary_orchestrator,
         run_lock=run_lock,
