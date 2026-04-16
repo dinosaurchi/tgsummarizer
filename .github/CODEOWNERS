@@ -1,0 +1,7 @@
+# Default code owner for review requests
+* @YOUR_USERNAME
+
+# Specific areas
+/docker-compose.yml @YOUR_USERNAME
+/Dockerfile @YOUR_USERNAME
+/.github/ @YOUR_USERNAME
