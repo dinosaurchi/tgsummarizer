@@ -356,7 +356,7 @@ class TestNormalizeMessage:
         assert result["reply_to_has_media"] is True
         assert result["reply_to_media_kind"] == "photo"
         assert result["reply_to_file_id"] == "large_photo_id"
-        assert result["reply_to_mime_type"] is None
+        assert result["reply_to_mime_type"] == "image/jpeg"
 
     def test_reply_to_document_extracts_file_id_and_mime_type(self) -> None:
         """Document reply → reply_to_media_kind='document', reply_to_file_id, reply_to_mime_type."""

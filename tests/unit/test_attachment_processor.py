@@ -76,15 +76,14 @@ class TestExtractTextFromPlainTxt:
             txt_file.write_text(txt_content, encoding="utf-8")
 
             # Mock get_file to return a mock file path
-            mock_file = MagicMock()
+            mock_file = AsyncMock()
             mock_file.file_path = str(txt_file)
             bot.get_file.return_value = mock_file
 
-            # Patch download_file to copy our temp file to the target path
-            async def mock_download(src_path: str, dest_path: Path) -> None:
+            async def mock_download_dest(dest_path: Path) -> None:
                 Path(dest_path).write_text(txt_content, encoding="utf-8")
 
-            bot.download_file.side_effect = mock_download
+            mock_file.download_to_drive.side_effect = mock_download_dest
 
             result = await processor.process(
                 file_id="test_file_id",
@@ -110,14 +109,14 @@ class TestExtractTextFromMarkdown:
             md_file = tmp_path / "notes.md"
             md_file.write_text(md_content, encoding="utf-8")
 
-            mock_file = MagicMock()
+            mock_file = AsyncMock()
             mock_file.file_path = str(md_file)
             bot.get_file.return_value = mock_file
 
-            async def mock_download(src_path: str, dest_path: Path) -> None:
+            async def mock_download_dest(dest_path: Path) -> None:
                 Path(dest_path).write_text(md_content, encoding="utf-8")
 
-            bot.download_file.side_effect = mock_download
+            mock_file.download_to_drive.side_effect = mock_download_dest
 
             result = await processor.process(
                 file_id="test_file_id",
@@ -143,14 +142,14 @@ class TestExtractTextFromCsv:
             csv_file = tmp_path / "data.csv"
             csv_file.write_text(csv_content, encoding="utf-8")
 
-            mock_file = MagicMock()
+            mock_file = AsyncMock()
             mock_file.file_path = str(csv_file)
             bot.get_file.return_value = mock_file
 
-            async def mock_download(src_path: str, dest_path: Path) -> None:
+            async def mock_download_dest(dest_path: Path) -> None:
                 Path(dest_path).write_text(csv_content, encoding="utf-8")
 
-            bot.download_file.side_effect = mock_download
+            mock_file.download_to_drive.side_effect = mock_download_dest
 
             result = await processor.process(
                 file_id="test_file_id",
@@ -176,14 +175,14 @@ class TestExtractTextFromJson:
             json_file = tmp_path / "data.json"
             json_file.write_text(json_content, encoding="utf-8")
 
-            mock_file = MagicMock()
+            mock_file = AsyncMock()
             mock_file.file_path = str(json_file)
             bot.get_file.return_value = mock_file
 
-            async def mock_download(src_path: str, dest_path: Path) -> None:
+            async def mock_download_dest(dest_path: Path) -> None:
                 Path(dest_path).write_text(json_content, encoding="utf-8")
 
-            bot.download_file.side_effect = mock_download
+            mock_file.download_to_drive.side_effect = mock_download_dest
 
             result = await processor.process(
                 file_id="test_file_id",
@@ -209,14 +208,14 @@ class TestExtractTextFromHtmlStripsTags:
             html_file = tmp_path / "page.html"
             html_file.write_text(html_content, encoding="utf-8")
 
-            mock_file = MagicMock()
+            mock_file = AsyncMock()
             mock_file.file_path = str(html_file)
             bot.get_file.return_value = mock_file
 
-            async def mock_download(src_path: str, dest_path: Path) -> None:
+            async def mock_download_dest(dest_path: Path) -> None:
                 Path(dest_path).write_text(html_content, encoding="utf-8")
 
-            bot.download_file.side_effect = mock_download
+            mock_file.download_to_drive.side_effect = mock_download_dest
 
             result = await processor.process(
                 file_id="test_file_id",
@@ -246,14 +245,14 @@ class TestExtractTextFromPdf:
             pdf_file = tmp_path / "doc.pdf"
             pdf_file.write_bytes(b"dummy pdf content")
 
-            mock_file = MagicMock()
+            mock_file = AsyncMock()
             mock_file.file_path = str(pdf_file)
             bot.get_file.return_value = mock_file
 
-            async def mock_download(src_path: str, dest_path: Path) -> None:
+            async def mock_download_dest(dest_path: Path) -> None:
                 Path(dest_path).write_bytes(b"dummy pdf content")
 
-            bot.download_file.side_effect = mock_download
+            mock_file.download_to_drive.side_effect = mock_download_dest
 
             with patch("app.summary.attachment_processor.pdfminer_extract_text") as mock_extract:
                 mock_extract.return_value = "Extracted PDF text content"
@@ -282,14 +281,14 @@ class TestExtractTextFromPdfEmptyFallsBackToOcr:
             pdf_file = tmp_path / "doc.pdf"
             pdf_file.write_bytes(b"dummy pdf content")
 
-            mock_file = MagicMock()
+            mock_file = AsyncMock()
             mock_file.file_path = str(pdf_file)
             bot.get_file.return_value = mock_file
 
-            async def mock_download(src_path: str, dest_path: Path) -> None:
+            async def mock_download_dest(dest_path: Path) -> None:
                 Path(dest_path).write_bytes(b"dummy pdf content")
 
-            bot.download_file.side_effect = mock_download
+            mock_file.download_to_drive.side_effect = mock_download_dest
 
             with (
                 patch("app.summary.attachment_processor.pdfminer_extract_text") as mock_extract,
@@ -325,14 +324,14 @@ class TestExtractTextFromImageViaOcr:
             img_file = tmp_path / "image.png"
             img_file.write_bytes(b"dummy image content")
 
-            mock_file = MagicMock()
+            mock_file = AsyncMock()
             mock_file.file_path = str(img_file)
             bot.get_file.return_value = mock_file
 
-            async def mock_download(src_path: str, dest_path: Path) -> None:
+            async def mock_download_dest(dest_path: Path) -> None:
                 Path(dest_path).write_bytes(b"dummy image content")
 
-            bot.download_file.side_effect = mock_download
+            mock_file.download_to_drive.side_effect = mock_download_dest
 
             with (
                 patch("app.summary.attachment_processor.pytesseract.image_to_string") as mock_ocr,
@@ -451,17 +450,17 @@ class TestTempFileCleanedUpAfterProcess:
             txt_file = tmp_path / "cleanup_test.txt"
             txt_file.write_text(txt_content, encoding="utf-8")
 
-            mock_file = MagicMock()
+            mock_file = AsyncMock()
             mock_file.file_path = str(txt_file)
             bot.get_file.return_value = mock_file
 
             download_dest: list[Path] = []
 
-            async def mock_download(src_path: str, dest_path: Path) -> None:
+            async def mock_download_dest(dest_path: Path) -> None:
                 download_dest.append(dest_path)
                 Path(dest_path).write_text(txt_content, encoding="utf-8")
 
-            bot.download_file.side_effect = mock_download
+            mock_file.download_to_drive.side_effect = mock_download_dest
 
             await processor.process(
                 file_id="test_file_id",
