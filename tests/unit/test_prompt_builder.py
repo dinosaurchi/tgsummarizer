@@ -12,7 +12,7 @@ class TestPromptBuilder:
     def test_build_chunk_prompt_has_required_sections(self) -> None:
         """Test chunk prompt contains all required sections."""
         prompt = self.builder.build_chunk_prompt(
-            "Some transcript text",
+            "transcript.md",
             {"chunk_index": 0, "total_chunks": 2, "topic": "backend-bugs"},
         )
         assert "Chunk Overview" in prompt
@@ -26,7 +26,7 @@ class TestPromptBuilder:
     def test_build_chunk_prompt_has_topic(self) -> None:
         """Test chunk prompt contains the topic name."""
         prompt = self.builder.build_chunk_prompt(
-            "transcript",
+            "transcript.md",
             {"chunk_index": 0, "total_chunks": 1, "topic": "my-topic"},
         )
         assert "my-topic" in prompt
@@ -34,18 +34,18 @@ class TestPromptBuilder:
     def test_build_chunk_prompt_has_chunk_index(self) -> None:
         """Test chunk prompt contains the chunk index."""
         prompt = self.builder.build_chunk_prompt(
-            "transcript",
+            "transcript.md",
             {"chunk_index": 2, "total_chunks": 5, "topic": "test"},
         )
-        assert "3 of 5" in prompt  # chunk_index 2 → displayed as "3 of 5"
+        assert "3 of 5" in prompt
 
-    def test_build_chunk_prompt_has_transcript(self) -> None:
-        """Test chunk prompt includes the transcript text."""
+    def test_build_chunk_prompt_has_transcript_filename(self) -> None:
+        """Test chunk prompt includes the transcript filename."""
         prompt = self.builder.build_chunk_prompt(
-            "Hello world transcript",
+            "my-transcript.md",
             {"chunk_index": 0, "total_chunks": 1, "topic": "test"},
         )
-        assert "Hello world transcript" in prompt
+        assert "my-transcript.md" in prompt
 
     def test_build_chunk_prompt_english_only(self) -> None:
         """Test chunk prompt specifies English output."""

@@ -255,8 +255,7 @@ class SummaryOrchestrator:
         chunk_spec,
         total_chunks: int,
     ) -> str:
-        """Process a single chunk: query, render, summarize."""
-        # Query messages for this chunk
+        """Process a single chunk: query, render to file, summarize via OpenCode."""
         async with self.session_factory() as db:
             messages = await self.repository.get_messages_in_range(
                 db=db,
@@ -268,7 +267,6 @@ class SummaryOrchestrator:
                 limit=chunk_spec.limit,
             )
 
-        # Render transcript
         msg_dicts = [
             {
                 "telegram_created_at": m.telegram_created_at,
@@ -281,23 +279,26 @@ class SummaryOrchestrator:
             }
             for m in messages
         ]
-        url_contents = await self.transcript_renderer.fetch_url_contents(msg_dicts)
+
         transcript = self.transcript_renderer.render(
             messages=msg_dicts,
             chat_id=chat_id,
             topic=topic_slug,
             range_start=range_start,
             range_end=range_end,
-            url_contents=url_contents,
         )
 
-        # Build prompt and call OpenCode
+        workspace_dir = self.artifact_writer.artifacts_dir.parent / "opencode-workspace"
+        workspace_dir.mkdir(parents=True, exist_ok=True)
+        transcript_file = workspace_dir / f"transcript-run{run_id}-chunk{chunk_spec.chunk_index}.md"
+        transcript_file.write_text(transcript, encoding="utf-8")
+
         chunk_info = {
             "chunk_index": chunk_spec.chunk_index,
             "total_chunks": total_chunks,
             "topic": topic_slug,
         }
-        prompt = self.prompt_builder.build_chunk_prompt(transcript, chunk_info)
+        prompt = self.prompt_builder.build_chunk_prompt(transcript_file.name, chunk_info)
         raw_output = await self.opencode_runner.run(prompt)
         return self.result_parser.parse(raw_output)
 

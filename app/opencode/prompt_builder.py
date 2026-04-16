@@ -6,21 +6,21 @@ from __future__ import annotations
 class PromptBuilder:
     """Build controlled prompts for OpenCode summarization."""
 
-    def build_chunk_prompt(self, transcript: str, chunk_info: dict) -> str:
+    def build_chunk_prompt(self, transcript_file: str, chunk_info: dict) -> str:
         """Build prompt for summarizing a single chunk of messages.
 
         chunk_info: {"chunk_index": 0, "total_chunks": 3, "topic": "backend-bugs"}
+        transcript_file: filename of the transcript .md file in the workspace dir
         """
         return (
             f"You are a professional meeting summarizer. "
-            f"Summarize the following Telegram conversation chunk "
-            f"({chunk_info['chunk_index'] + 1} of {chunk_info['total_chunks']}) "
+            f"Summarize the Telegram conversation in the file '{transcript_file}' "
+            f"(chunk {chunk_info['chunk_index'] + 1} of {chunk_info['total_chunks']}) "
             f'from the topic "{chunk_info["topic"]}".\n\n'
+            f"Read the file first. For any URLs found in the messages, fetch their "
+            f"content and incorporate the key information into your summary.\n\n"
             f"IMPORTANT: Output your summary in English only.\n\n"
-            f"IMPORTANT: For any URLs found in the transcript, use the WebFetch tool "
-            f"to read their content and incorporate the key information into your summary. "
-            f"This includes links to articles, tweets, documents, or any other web content.\n\n"
-            f"The transcript below is ONE CHUNK of a larger conversation. "
+            f"This is ONE CHUNK of a larger conversation. "
             f"Your summary must help with later merging.\n\n"
             f"Structure your response with these sections:\n"
             f"## Chunk Overview\n"
@@ -36,8 +36,7 @@ class PromptBuilder:
             f"## Notable References\n"
             f"Files, links, or resources referenced.\n\n"
             f"## Continuity Notes\n"
-            f"Notes for connecting this chunk to the next chunk during merge.\n\n"
-            f"TRANSCRIPT:\n{transcript}"
+            f"Notes for connecting this chunk to the next chunk during merge."
         )
 
     def build_merge_prompt(self, chunk_summaries: list[str], topic: str) -> str:
