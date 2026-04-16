@@ -227,6 +227,25 @@ class ReplySender:
         )
         return msg.message_id
 
+    async def send_missing_time_range_reply(
+        self, chat_id: int, reply_to_message_id: int, bot_username: str
+    ) -> int:
+        """Send a reply asking for a time range. Returns the sent message ID."""
+        text = (
+            "\u23f0 Please include a time range.\n\n"
+            f"Usage: @{bot_username} summarize today|<N>h|<N>d|<N>m\n\n"
+            "Examples:\n"
+            f"  @{bot_username} summarize 1h\n"
+            f"  @{bot_username} summarize today\n"
+            f"  @{bot_username} summarize 3 days"
+        )
+        msg = await self.bot.send_message(
+            chat_id=chat_id,
+            text=text,
+            reply_to_message_id=reply_to_message_id,
+        )
+        return msg.message_id
+
     async def send_invalid_command_reply(
         self, chat_id: int, reply_to_message_id: int, bot_username: str
     ) -> int:

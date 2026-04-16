@@ -20,10 +20,15 @@ def resolve_time_range(
     time_range: TimeRange | None, timezone_name: str = "Asia/Ho_Chi_Minh"
 ) -> ResolvedTimeRange | None:
     """Convert a parsed time range to absolute datetime boundaries."""
-    if time_range is None:
-        return None
-
     now = datetime.now(ZoneInfo(timezone_name))
+
+    if time_range is None:
+        # Default: last 24 hours
+        return ResolvedTimeRange(
+            range_start=now - timedelta(hours=24),
+            range_end=now,
+            timezone_name=timezone_name,
+        )
 
     if time_range.range_type == "today":
         range_start = now.replace(hour=0, minute=0, second=0, microsecond=0)

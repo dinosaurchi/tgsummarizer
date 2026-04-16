@@ -206,11 +206,7 @@ class UpdateRouter:
                     )
                     return
 
-                # Check for reply-to-text-message with no time range
-                if parsed.time_range is None:
-                    await self._handle_text_message_summary(message, scope, reply_to_message)
-                    return
-            # No reply-to-attachment → fall through to existing handler
+            # No attachment (or no reply) — fall through to time-range summary.
             await self._handle_summarize(message, scope, resolved_range)
 
     async def _handle_export(
