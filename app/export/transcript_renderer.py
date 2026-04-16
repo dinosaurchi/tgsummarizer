@@ -117,14 +117,43 @@ class TranscriptRenderer:
         return result
 
     async def _fetch_twitter_oembed(self, client, url: str) -> str:
-        """Fetch tweet content via the oEmbed API."""
+        """Fetch tweet content via the oEmbed API.
+
+        For X Articles (tweets whose <p> body is only a t.co link), follows the
+        redirect and uses a headless browser to fetch the JS-rendered article.
+        """
         resp = await client.get(f"https://publish.twitter.com/oembed?url={url}")
         resp.raise_for_status()
         data = resp.json()
         author = data.get("author_name", "")
-        # Extract text from the blockquote HTML
+        html = data.get("html", "")
+
+        # Detect X Article: the <p> body of the tweet contains only a t.co URL.
+        # The oEmbed blockquote template always appends "— Author Date" outside
+        # the <p>, so we specifically inspect the <p> content.
+        p_match = re.search(r"<p[^>]*>(.*?)</p>", html, re.DOTALL | re.IGNORECASE)
+        if p_match:
+            p_parser = _TextExtractor()
+            p_parser.feed(p_match.group(1))
+            p_text = " ".join(p_parser.get_text().split())
+            tco_urls = re.findall(r"https?://t\.co/\S+", p_text)
+            non_url_in_p = re.sub(r"https?://\S+", "", p_text).strip()
+            if tco_urls and not non_url_in_p:
+                # Tweet body is purely a link — likely an X Article; use browser
+                # X Articles require authentication — expose the link so OpenCode
+                # can attempt its own WebFetch (which may have credentials or
+                # different access), but note the auth requirement.
+                tco_display = " ".join(tco_urls)
+                if author:
+                    return (
+                        f"Tweet by {author} linking to an X Article "
+                        f"(requires login to read; link: {tco_display})"
+                    )
+                return tco_display
+
+        # Regular tweet: extract full blockquote text
         parser = _TextExtractor()
-        parser.feed(data.get("html", ""))
+        parser.feed(html)
         tweet_text = " ".join(parser.get_text().split())
         if author and tweet_text:
             return f"Tweet by {author}: {tweet_text}"

@@ -1,6 +1,9 @@
 """Tests for the transcript renderer."""
 
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock, patch
+
+import pytest
 
 from app.export.transcript_renderer import TranscriptLine, TranscriptRenderer, render_markdown
 
@@ -197,3 +200,87 @@ class TestTranscriptRenderer:
         assert "- Message count: 2" in output
         assert "First" in output
         assert "Second" in output
+
+
+class TestFetchUrlContents:
+    """Unit tests for URL content fetching — httpx calls are mocked."""
+
+    def setup_method(self) -> None:
+        self.renderer = TranscriptRenderer()
+
+    @pytest.mark.asyncio
+    async def test_fetches_html_content_for_regular_url(self) -> None:
+        """_fetch_html_content result is returned keyed by URL."""
+        with patch.object(
+            self.renderer,
+            "_fetch_html_content",
+            new=AsyncMock(return_value="Article about machine learning best practices."),
+        ):
+            messages = [{"text_content": "Check this: https://blog.example.com/ml"}]
+            result = await self.renderer.fetch_url_contents(messages)
+
+        assert "https://blog.example.com/ml" in result
+        assert "machine learning best practices" in result["https://blog.example.com/ml"]
+
+    @pytest.mark.asyncio
+    async def test_url_content_inlined_in_rendered_transcript(self) -> None:
+        """Fetched URL content appears inline in the rendered transcript."""
+        url = "https://docs.example.com/guide"
+        fetched_text = "Comprehensive guide to building scalable systems."
+
+        with patch.object(
+            self.renderer,
+            "_fetch_html_content",
+            new=AsyncMock(return_value=fetched_text),
+        ):
+            messages = [{"text_content": f"Read the guide: {url}"}]
+            url_contents = await self.renderer.fetch_url_contents(messages)
+
+        full_messages = [
+            {
+                "telegram_created_at": datetime(2026, 4, 14, 8, 0, 0, tzinfo=UTC),
+                "from_display_name": "Alice",
+                "from_username": "alice",
+                "text_content": f"Read the guide: {url}",
+                "has_media": False,
+                "media_kind": None,
+                "media_filename": None,
+            }
+        ]
+        transcript = self.renderer.render(
+            messages=full_messages,
+            chat_id=-100123,
+            topic="test",
+            range_start=datetime(2026, 4, 14, 0, 0, tzinfo=UTC),
+            range_end=datetime(2026, 4, 14, 23, 59, tzinfo=UTC),
+            url_contents=url_contents,
+        )
+
+        assert f"[URL content from {url}]" in transcript
+        assert fetched_text in transcript
+
+    @pytest.mark.asyncio
+    async def test_skips_telegram_urls(self) -> None:
+        """t.me and telegram.me links are never fetched."""
+        messages = [{"text_content": "See https://t.me/somechannel/123"}]
+        result = await self.renderer.fetch_url_contents(messages)
+        assert result == {}
+
+    @pytest.mark.asyncio
+    async def test_no_urls_returns_empty(self) -> None:
+        messages = [{"text_content": "No links here, just plain text."}]
+        result = await self.renderer.fetch_url_contents(messages)
+        assert result == {}
+
+    @pytest.mark.asyncio
+    async def test_failed_fetch_is_silently_skipped(self) -> None:
+        """URLs that fail to fetch are omitted from the result without raising."""
+        with patch.object(
+            self.renderer,
+            "_fetch_html_content",
+            new=AsyncMock(side_effect=Exception("connection error")),
+        ):
+            messages = [{"text_content": "See https://unreachable.example.com/page"}]
+            result = await self.renderer.fetch_url_contents(messages)
+
+        assert result == {}

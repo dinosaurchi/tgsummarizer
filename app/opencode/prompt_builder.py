@@ -17,6 +17,9 @@ class PromptBuilder:
             f"({chunk_info['chunk_index'] + 1} of {chunk_info['total_chunks']}) "
             f'from the topic "{chunk_info["topic"]}".\n\n'
             f"IMPORTANT: Output your summary in English only.\n\n"
+            f"IMPORTANT: For any URLs found in the transcript, use the WebFetch tool "
+            f"to read their content and incorporate the key information into your summary. "
+            f"This includes links to articles, tweets, documents, or any other web content.\n\n"
             f"The transcript below is ONE CHUNK of a larger conversation. "
             f"Your summary must help with later merging.\n\n"
             f"Structure your response with these sections:\n"
