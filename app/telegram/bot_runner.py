@@ -58,15 +58,16 @@ class BotRunner:
         """
         self.application = self._build_application()
 
-        # Register the update router to handle all incoming updates
+        # Register the update router to handle all incoming updates.
+        # Uses a dynamic dispatch so update_router can be wired up after start().
         from telegram import Update
         from telegram.ext import TypeHandler
 
-        # Capture the handler reference before registration to ensure
-        # the router is properly set at this point
-        update_router = self.update_router
-        if update_router is not None:
-            self.application.add_handler(TypeHandler(Update, update_router.handle_update))
+        async def _dispatch(update: Update, context) -> None:
+            if self.update_router is not None:
+                await self.update_router.handle_update(update, context)
+
+        self.application.add_handler(TypeHandler(Update, _dispatch))
 
         # Register error handler for unhandled exceptions in the polling loop
         self.application.add_error_handler(self._error_handler)
@@ -79,8 +80,8 @@ class BotRunner:
             if me.username:
                 self.bot_username = me.username
                 reply_sender = ReplySender(self.application.bot)
-                if update_router is not None:
-                    update_router.set_bot_username(self.bot_username, reply_sender)
+                if self.update_router is not None:
+                    self.update_router.set_bot_username(self.bot_username, reply_sender)
                 logger.info("Resolved bot username: @%s", self.bot_username)
             if self._runtime_state is not None:
                 self._runtime_state.bot_username = getattr(me, "username", None)

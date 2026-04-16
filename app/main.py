@@ -152,6 +152,14 @@ async def lifespan(_: FastAPI):
     )
     if _bot_runner is not None:
         _bot_runner.update_router = update_router
+        # set_bot_username was a no-op during start() because the router
+        # didn't exist yet — call it now that both are wired up.
+        if _bot_runner.bot_username is not None:
+            from app.telegram.reply_sender import ReplySender
+            update_router.set_bot_username(
+                _bot_runner.bot_username,
+                ReplySender(_bot_runner._bot),
+            )
 
     yield
 
