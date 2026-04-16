@@ -28,14 +28,14 @@ services:
       - .env
     environment:
       TZ: Asia/Ho_Chi_Minh
-      OPENCODE_CONFIG_DIR: /root/.config/opencode
+      OPENCODE_CONFIG_DIR: /home/botuser/.config/opencode
     volumes:
       - ./runtime/artifacts:/app/runtime/artifacts
       - ./runtime/opencode-workspace:/app/runtime/opencode-workspace
-      - ${HOME}/.config/opencode:/root/.config/opencode:ro
-      - ${HOME}/.local/share/opencode:/root/.local/share/opencode
-      - ${HOME}/.local/state/opencode:/root/.local/state/opencode
-      - ${HOME}/.cache/opencode:/root/.cache/opencode
+      - ${HOME}/.config/opencode:/home/botuser/.config/opencode:ro
+      - ${HOME}/.local/share/opencode:/home/botuser/.local/share/opencode
+      - ${HOME}/.local/state/opencode:/home/botuser/.local/state/opencode
+      - ${HOME}/.cache/opencode:/home/botuser/.cache/opencode
 
 volumes:
   pgdata:
