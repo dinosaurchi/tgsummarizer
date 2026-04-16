@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+import typing
 from dataclasses import dataclass
 from datetime import datetime
 from html.parser import HTMLParser
@@ -29,7 +30,9 @@ _FETCH_TIMEOUT_SECONDS = 8
 class _TextExtractor(HTMLParser):
     """Minimal HTML → plain text extractor."""
 
-    _SKIP_TAGS = {"script", "style", "head", "noscript", "nav", "footer", "header"}
+    _SKIP_TAGS: typing.ClassVar[frozenset[str]] = frozenset(
+        {"script", "style", "head", "noscript", "nav", "footer", "header"}
+    )
 
     def __init__(self) -> None:
         super().__init__()
@@ -144,9 +147,9 @@ class TranscriptRenderer:
                 title = await self._fetch_x_article_title(client, url)
                 tco_display = " ".join(tco_urls)
                 if title and author:
-                    return f"X Article by {author}: \"{title}\" (link: {tco_display})"
+                    return f'X Article by {author}: "{title}" (link: {tco_display})'
                 if title:
-                    return f"X Article: \"{title}\" (link: {tco_display})"
+                    return f'X Article: "{title}" (link: {tco_display})'
                 return f"X Article by {author} (link: {tco_display})" if author else tco_display
 
         # Regular tweet: extract full blockquote text
@@ -214,8 +217,12 @@ class TranscriptRenderer:
         if len(text) > 200:
             return text
         # Fallback: og:description + og:title
-        title_m = re.search(r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)', html)
-        desc_m = re.search(r'<meta[^>]+property=["\']og:description["\'][^>]+content=["\']([^"\']+)', html)
+        title_m = re.search(
+            r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)', html
+        )
+        desc_m = re.search(
+            r'<meta[^>]+property=["\']og:description["\'][^>]+content=["\']([^"\']+)', html
+        )
         parts = []
         if title_m:
             parts.append(title_m.group(1))
