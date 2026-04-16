@@ -119,8 +119,9 @@ class TranscriptRenderer:
     async def _fetch_twitter_oembed(self, client, url: str) -> str:
         """Fetch tweet content via the oEmbed API.
 
-        For X Articles (tweets whose <p> body is only a t.co link), follows the
-        redirect and uses a headless browser to fetch the JS-rendered article.
+        For X Articles (tweets whose <p> body is only a t.co link), fetches
+        the article title from X's server-side OG meta tags using the
+        Twitterbot user agent (which triggers server-side rendering).
         """
         resp = await client.get(f"https://publish.twitter.com/oembed?url={url}")
         resp.raise_for_status()
@@ -139,17 +140,14 @@ class TranscriptRenderer:
             tco_urls = re.findall(r"https?://t\.co/\S+", p_text)
             non_url_in_p = re.sub(r"https?://\S+", "", p_text).strip()
             if tco_urls and not non_url_in_p:
-                # Tweet body is purely a link — likely an X Article; use browser
-                # X Articles require authentication — expose the link so OpenCode
-                # can attempt its own WebFetch (which may have credentials or
-                # different access), but note the auth requirement.
+                # X Article: fetch the title via Twitterbot UA (server-side OG meta)
+                title = await self._fetch_x_article_title(client, url)
                 tco_display = " ".join(tco_urls)
-                if author:
-                    return (
-                        f"Tweet by {author} linking to an X Article "
-                        f"(requires login to read; link: {tco_display})"
-                    )
-                return tco_display
+                if title and author:
+                    return f"X Article by {author}: \"{title}\" (link: {tco_display})"
+                if title:
+                    return f"X Article: \"{title}\" (link: {tco_display})"
+                return f"X Article by {author} (link: {tco_display})" if author else tco_display
 
         # Regular tweet: extract full blockquote text
         parser = _TextExtractor()
@@ -158,6 +156,46 @@ class TranscriptRenderer:
         if author and tweet_text:
             return f"Tweet by {author}: {tweet_text}"
         return tweet_text
+
+    async def _fetch_x_article_title(self, _client, url: str) -> str:
+        """Fetch the og:title of an X Article using the Twitterbot user agent.
+
+        X serves server-rendered OG meta tags to recognised social bots, which
+        includes the article title even for JS-rendered articles.
+        Uses a dedicated client so the Twitterbot UA is not mixed with the
+        shared Mozilla UA from the caller's client.
+        """
+        import httpx
+
+        try:
+            async with httpx.AsyncClient(
+                timeout=_FETCH_TIMEOUT_SECONDS,
+                follow_redirects=True,
+                headers={"User-Agent": "Twitterbot/1.0"},
+            ) as bot_client:
+                resp = await bot_client.get(url)
+                resp.raise_for_status()
+                html = resp.text
+                # X puts the article title in og:description (not og:title).
+                # Try both attribute orderings.
+                for prop in ("og:description", "og:title"):
+                    m = re.search(
+                        rf'<meta[^>]+property=["\']{prop}["\'][^>]+content=["\']([^"\']+)',
+                        html,
+                    ) or re.search(
+                        rf'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']{prop}["\']',
+                        html,
+                    )
+                    if m:
+                        title = m.group(1).strip()
+                        # Skip the generic "Username (@handle) on X" og:title
+                        if prop == "og:title" and " on X" in title:
+                            continue
+                        return title
+                return ""
+        except Exception as e:
+            logger.debug("Failed to fetch X article title for %s: %s", url, e)
+            return ""
 
     async def _fetch_html_content(self, client, url: str) -> str:
         """Fetch and extract text from an HTML page, with og:description fallback."""

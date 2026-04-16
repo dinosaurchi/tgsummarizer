@@ -30,6 +30,7 @@ def _make_mock_reply_sender():
     sender.send_export_reply = AsyncMock(return_value=101)
     sender.send_summary_reply = AsyncMock(return_value=102)
     sender.send_attachment_summary_reply = AsyncMock(return_value=103)
+    sender.send_text_message_summary_reply = AsyncMock(return_value=108)
     sender.send_attachment_unsupported_reply = AsyncMock(return_value=104)
     sender.send_error_reply = AsyncMock(return_value=105)
     sender.send_already_running_reply = AsyncMock(return_value=106)
@@ -58,6 +59,14 @@ def _make_mock_summary_orchestrator(tmp_path=None):
             "artifact_path": str(tmp_path / "summary.md") if tmp_path else "/tmp/summary.md",
             "message_count": 10,
             "chunk_count": 1,
+            "status": "completed",
+        }
+    )
+    orch.run_text_message_summary = AsyncMock(
+        return_value={
+            "artifact_path": str(tmp_path / "text_summary.md")
+            if tmp_path
+            else "/tmp/text_summary.md",
             "status": "completed",
         }
     )
@@ -312,8 +321,8 @@ class TestAttachmentSummaryRouting:
         # but even if it did, unsupported types don't route there)
 
     @pytest.mark.asyncio
-    async def test_reply_to_text_message_falls_through_to_topic_summary(self, tmp_path) -> None:
-        """Plain text reply → existing _handle_summarize."""
+    async def test_reply_to_text_message_routes_to_text_message_summary(self, tmp_path) -> None:
+        """Plain text reply → _handle_text_message_summary (not topic summary)."""
         summary_orchestrator = _make_mock_summary_orchestrator(tmp_path)
         run_lock = _make_mock_run_lock()
 
@@ -328,7 +337,45 @@ class TestAttachmentSummaryRouting:
             "chat": {"id": -1001, "title": "Test Group"},
             "from": {"id": 888, "username": "bob", "first_name": "Bob"},
             "date": 1744636700,
-            "text": "Just a regular text message",
+            "text": "Read this https://example.com/article",
+        }
+        update = _make_mock_update(
+            "@testbot summarize",
+            reply_to_message=text_reply,
+        )
+
+        await router.handle_update(update, MagicMock())
+
+        # Should route to text-message summary, not the time-range summary
+        summary_orchestrator.run_text_message_summary.assert_awaited_once()
+        summary_orchestrator.run_summary.assert_not_called()
+        summary_orchestrator.run_attachment_summary.assert_not_called()
+        router.reply_sender.send_text_message_summary_reply.assert_awaited_once()
+
+        # The replied-to message text must be passed through verbatim
+        call_kwargs = summary_orchestrator.run_text_message_summary.call_args.kwargs
+        assert call_kwargs["message_text"] == "Read this https://example.com/article"
+        assert call_kwargs["sender_name"] == "Bob"
+
+    @pytest.mark.asyncio
+    async def test_reply_to_text_with_time_range_still_routes_to_text_summary(
+        self, tmp_path
+    ) -> None:
+        """Reply context wins over time range — matches attachment behavior."""
+        summary_orchestrator = _make_mock_summary_orchestrator(tmp_path)
+        run_lock = _make_mock_run_lock()
+
+        router = _make_router(
+            summary_orchestrator=summary_orchestrator,
+            run_lock=run_lock,
+        )
+
+        text_reply = {
+            "message_id": 15,
+            "chat": {"id": -1001, "title": "Test Group"},
+            "from": {"id": 888, "username": "bob", "first_name": "Bob"},
+            "date": 1744636700,
+            "text": "Read this",
         }
         update = _make_mock_update(
             "@testbot summarize today",
@@ -337,10 +384,38 @@ class TestAttachmentSummaryRouting:
 
         await router.handle_update(update, MagicMock())
 
-        # Should fall through to _handle_summarize (not attachment summary)
+        summary_orchestrator.run_text_message_summary.assert_awaited_once()
+        summary_orchestrator.run_summary.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_reply_to_empty_message_falls_through_to_topic_summary(
+        self, tmp_path
+    ) -> None:
+        """Reply to a message with no text and no media → time-range summary."""
+        summary_orchestrator = _make_mock_summary_orchestrator(tmp_path)
+        run_lock = _make_mock_run_lock()
+
+        router = _make_router(
+            summary_orchestrator=summary_orchestrator,
+            run_lock=run_lock,
+        )
+
+        empty_reply = {
+            "message_id": 15,
+            "chat": {"id": -1001, "title": "Test Group"},
+            "from": {"id": 888, "username": "bob", "first_name": "Bob"},
+            "date": 1744636700,
+        }
+        update = _make_mock_update(
+            "@testbot summarize today",
+            reply_to_message=empty_reply,
+        )
+
+        await router.handle_update(update, MagicMock())
+
         summary_orchestrator.run_summary.assert_awaited_once()
+        summary_orchestrator.run_text_message_summary.assert_not_called()
         summary_orchestrator.run_attachment_summary.assert_not_called()
-        router.reply_sender.send_summary_reply.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_no_reply_routes_to_topic_summary(self, tmp_path) -> None:
