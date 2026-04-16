@@ -40,10 +40,10 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/YOUR_USERNAME/telegram-summarizer"
-Repository = "https://github.com/YOUR_USERNAME/telegram-summarizer"
-Issues = "https://github.com/YOUR_USERNAME/telegram-summarizer/issues"
-Changelog = "https://github.com/YOUR_USERNAME/telegram-summarizer/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/dinosaurchi/telegram-summarizer"
+Repository = "https://github.com/dinosaurchi/telegram-summarizer"
+Issues = "https://github.com/dinosaurchi/telegram-summarizer/issues"
+Changelog = "https://github.com/dinosaurchi/telegram-summarizer/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = [

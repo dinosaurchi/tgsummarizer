@@ -15,7 +15,7 @@ Thank you for your interest in contributing! This guide covers everything you ne
 ### Clone and Install
 
 ```bash
-git clone https://github.com/your-username/telegram-summarizer.git
+git clone https://github.com/dinosaurchi/telegram-summarizer.git
 cd telegram-summarizer
 uv sync
 ```

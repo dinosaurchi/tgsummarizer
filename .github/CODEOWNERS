@@ -1,7 +1,7 @@
 # Default code owner for review requests
-* @YOUR_USERNAME
+* @dinosaurchi
 
 # Specific areas
-/docker-compose.yml @YOUR_USERNAME
-/Dockerfile @YOUR_USERNAME
-/.github/ @YOUR_USERNAME
+/docker-compose.yml @dinosaurchi
+/Dockerfile @dinosaurchi
+/.github/ @dinosaurchi
