@@ -1,12 +1,14 @@
 COMPOSE ?= docker compose
 
-.PHONY: lint build test test-e2e up down logs shell check-credentials check-opencode db-upgrade format
+.PHONY: ci lint build test test-e2e up down logs shell check-credentials check-opencode db-upgrade format
 
 lint:
 	uv run ruff check .
 
 format:
 	uv run ruff format --check .
+
+ci: lint format test
 
 build:
 	$(COMPOSE) build
