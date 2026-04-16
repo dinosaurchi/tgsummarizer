@@ -10,3 +10,10 @@ runtime/
 .opencode/
 .pytest_cache/
 .ruff_cache/
+data/
+.ai/tmp/
+.mypy_cache/
+.coverage
+htmlcov/
+*.log
+*.egg
